@@ -75,13 +75,22 @@ constexpr uint32_t kUtageStatusPtr = 0x810468B0u;
 constexpr uint32_t kUtageMoney = 0x811AA454u;
 
 bool InGuestHeap(uint32_t p) { return p >= 0x80000000u && p < 0x81800000u - 0x400u; }
-// MEM1 or MEM2: the player objects can sit in either.
-bool InGuestRam(uint32_t p) { return InGuestHeap(p) || (p >= 0x90000000u && p < 0x94000000u - 0x2000u); }
+// MEM1 or MEM2: NDEV MEM2 is 128 MB (0x90000000..0x98000000), not 64 MB.
+bool InGuestRam(uint32_t p) {
+    return InGuestHeap(p) || (p >= Memory::kMem2CachedBase && p < Memory::kMem2CachedBase + Memory::kMem2Size - 0x2000u);
+}
 
 uint32_t UtageStatus() {
+    // Prefer the static game pointer *(0x808F3498) -> P1 slot at +0x230 (works regardless of heap shift).
+    uint32_t game = 0, st = 0, hp = 0, hpMax = 0, gaugeMax = 0;
+    if (Memory::TryRead32(0x808F3498u, game) && InGuestRam(game) && Memory::TryRead32(game + 0x230u, st) &&
+        InGuestRam(st) && Memory::TryRead32(st + 0x204u, hp) && Memory::TryRead32(st + 0x208u, hpMax) &&
+        Memory::TryRead32(st + 0x224u, gaugeMax) && hpMax > 0 && hpMax <= 10000000u && hp <= hpMax &&
+        gaugeMax > 0 && gaugeMax <= 10000000u) {
+        return st;
+    }
     for (const uint32_t shift : kUtageShifts) {
-        uint32_t st = 0, hp = 0, hpMax = 0, gaugeMax = 0;
-        if (Memory::TryRead32(kUtageStatusPtr + shift, st) && InGuestHeap(st) && Memory::TryRead32(st + 0x204u, hp) &&
+        if (Memory::TryRead32(kUtageStatusPtr + shift, st) && InGuestRam(st) && Memory::TryRead32(st + 0x204u, hp) &&
             Memory::TryRead32(st + 0x208u, hpMax) && Memory::TryRead32(st + 0x224u, gaugeMax) && hpMax > 0 &&
             hpMax <= 10000000u && hp <= hpMax && gaugeMax > 0 && gaugeMax <= 10000000u) {
             return st;
@@ -90,8 +99,21 @@ uint32_t UtageStatus() {
     return 0;
 }
 
-// The shift the save's game data sits at, or ~0 while no save is loaded (every general's level 1..200).
+// The base offset of the save's game data relative to the stock Wii base 0x811A0EB0,
+// resolved first via the static root pointer *(0x808F34C0), then via kUtageShifts.
 uint32_t UtageGameDataShift() {
+    uint32_t root = 0;
+    if (Memory::TryRead32(0x808F34C0u, root) && InGuestRam(root)) {
+        bool ok = true;
+        for (uint32_t i = 0; i < 30u && ok; ++i) {
+            uint32_t level = 0;
+            ok = Memory::TryRead32(root + 0xA3ACu + i * 0x60u + 4u, level) && level >= 1u && level <= 200u;
+        }
+        uint32_t generals = 0;
+        if (ok && Memory::TryRead32(root + 0x97B8u, generals) && generals != 0) {
+            return root - 0x811A0EB0u;
+        }
+    }
     for (const uint32_t shift : kUtageShifts) {
         bool ok = true;
         for (uint32_t i = 0; i < 30u && ok; ++i) {
@@ -162,17 +184,18 @@ void Apply() {
             }
         }
     }
-    if (g_infiniteBoost.load(std::memory_order_relaxed)) {
-        // Full as soon as it grows, as the Gecko code "Sengoku Boost gauge MAX when it grows" (044AE1E4 60000000)
-        // makes the game's own add do: a boost still runs its course and empties it.
+    static bool s_boostWasOn = false;
+    const bool boostOn = g_infiniteBoost.load(std::memory_order_relaxed);
+    if (boostOn) {
         constexpr uint32_t kBoostMax = 10000u;
         static uint32_t s_player = 0, s_last = 0;
         static bool s_logged = false;
         uint32_t game = 0, slot = 0, player = 0, gauge = 0;
         if (Memory::TryRead32(0x808F3498u, game) && InGuestRam(game) && Memory::TryRead32(game + 0x230u, slot) &&
             InGuestRam(slot) && Memory::TryRead32(slot + 0x1C0u, player) && InGuestRam(player) &&
-            Memory::TryRead32(player + 0x14A0u, gauge) && gauge <= kBoostMax) {
-            if (player == s_player && gauge > s_last && gauge < kBoostMax &&
+            Memory::TryRead32(player + 0x14A0u, gauge) && gauge <= 30000u) {
+            const bool justEnabled = !s_boostWasOn || player != s_player;
+            if ((justEnabled || gauge > s_last) && gauge < kBoostMax &&
                 Memory::TryWrite32(player + 0x14A0u, kBoostMax)) {
                 LogOnce(s_logged, "infinite Sengoku Boost filled the gauge", kBoostMax);
                 gauge = kBoostMax;
@@ -183,9 +206,12 @@ void Apply() {
             s_player = 0;
         }
     }
+    s_boostWasOn = boostOn;
     const bool hp = g_infiniteHp.load(std::memory_order_relaxed);
+    static bool s_basaraWasOn = false;
     const bool basara = g_infiniteBasara.load(std::memory_order_relaxed);
     if (!hp && !basara) {
+        s_basaraWasOn = false;
         return;
     }
     const uint32_t st = UtageStatus();
@@ -201,13 +227,12 @@ void Apply() {
         }
     }
     if (basara) {
-        // Full as soon as it grows, as the Gecko code makes the game's own add do: using an art still
-        // empties it, so arts run their course.
         static uint32_t s_status = 0, s_last = 0;
         static bool s_logged = false;
         uint32_t gauge = 0, max = 0;
         if (Memory::TryRead32(st + 0x220u, gauge) && Memory::TryRead32(st + 0x224u, max)) {
-            if (st == s_status && gauge > s_last && gauge < max && Memory::TryWrite32(st + 0x220u, max)) {
+            const bool justEnabled = !s_basaraWasOn || st != s_status;
+            if ((justEnabled || gauge > s_last) && gauge < max && Memory::TryWrite32(st + 0x220u, max)) {
                 LogOnce(s_logged, "infinite BASARA filled the gauge", max);
                 gauge = max;
             }
@@ -215,5 +240,6 @@ void Apply() {
             s_last = gauge;
         }
     }
+    s_basaraWasOn = basara;
 }
 } // namespace Cheats

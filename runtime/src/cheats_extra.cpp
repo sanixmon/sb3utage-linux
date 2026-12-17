@@ -35,7 +35,8 @@ std::atomic<int32_t> g_levelsDone{-1}, g_weaponsDone{-1};
 int32_t V(Index i) { return g_values[i].load(std::memory_order_relaxed); }
 
 bool InRam(uint32_t p) {
-    return (p >= 0x80000000u && p < 0x81800000u - 0x2000u) || (p >= 0x90000000u && p < 0x94000000u - 0x2000u);
+    return (p >= 0x80000000u && p < 0x81800000u - 0x2000u) ||
+           (p >= Memory::kMem2CachedBase && p < Memory::kMem2CachedBase + Memory::kMem2Size - 0x2000u);
 }
 
 bool R32(uint32_t a, uint32_t& v) { return Memory::TryRead32(a, v); }

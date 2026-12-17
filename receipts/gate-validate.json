@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "portify_version": "2.2.0",
+  "repo_commit": "bb991ae",
+  "repo_dirty": true,
+  "command": "validate",
+  "lane": "static",
+  "timestamp": "2026-12-17T13:45:09.488Z",
+  "result": "PASSED",
+  "passed": true,
+  "required_checks": [
+    "schema.port-plan",
+    "schema.port-profile",
+    "schema.controls",
+    "schema.recipegame"
+  ],
+  "checks": [
+    {
+      "id": "schema.port-plan",
+      "status": "pass",
+      "message": "port-plan.json valid (JSON Schema + cross-field target rules)"
+    },
+    {
+      "id": "schema.port-profile",
+      "status": "pass",
+      "message": "port-profile.json valid (JSON Schema + game_id match)"
+    },
+    {
+      "id": "schema.controls",
+      "status": "pass",
+      "message": "controls.json valid (JSON Schema, all targets >= 48dp, all actions declared)"
+    },
+    {
+      "id": "controls.hook-verification",
+      "status": "warn",
+      "message": "2 state(s) not yet runtime-hook verified (gameplay, menu); use manual layout switcher until portify trace --approve passes"
+    },
+    {
+      "id": "schema.recipegame",
+      "status": "pass",
+      "message": "recipegame.json valid"
+    }
+  ],
+  "artifacts": [
+    "port-plan.json",
+    "port-profile.json",
+    "controls.json"
+  ],
+  "digest_sha256": "14a744823b778b5eb688b9540e7540d3962ec8ea139dc04be98f10c336ad9f77"
+}

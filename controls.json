@@ -1,0 +1,120 @@
+{
+  "schema_version": "1.0",
+  "hook_policy": "verified-runtime-stack",
+  "runtime_rules": {
+    "lock_pointer_per_control": true,
+    "release_all_on_state_change": true,
+    "auto_hide_on_gamepad": true,
+    "min_touch_target_dp": 48
+  },
+  "actions": [
+    "move",
+    "confirm",
+    "cancel",
+    "menu"
+  ],
+  "desktop_bindings": {
+    "move": {
+      "keyboard": [
+        "W",
+        "A",
+        "S",
+        "D"
+      ],
+      "gamepad": "left_stick"
+    },
+    "confirm": {
+      "keyboard": [
+        "Space",
+        "Enter"
+      ],
+      "gamepad": "south"
+    },
+    "cancel": {
+      "keyboard": [
+        "Escape",
+        "Backspace"
+      ],
+      "gamepad": "east"
+    },
+    "menu": {
+      "keyboard": [
+        "Tab"
+      ],
+      "gamepad": "start"
+    }
+  },
+  "states": {
+    "gameplay": {
+      "hook_verified": false,
+      "hook_symbol": "TBD_verify_via_portify_trace",
+      "canvas_touch_enabled": false,
+      "controls": [
+        {
+          "id": "stick_move",
+          "label": "Move",
+          "type": "stick",
+          "action": "move",
+          "anchor": "bottom-left",
+          "x": 96,
+          "y": 96,
+          "size": 128
+        },
+        {
+          "id": "btn_confirm",
+          "label": "A",
+          "type": "button",
+          "action": "confirm",
+          "anchor": "bottom-right",
+          "x": 84,
+          "y": 80,
+          "size": 68
+        },
+        {
+          "id": "btn_cancel",
+          "label": "B",
+          "type": "button",
+          "action": "cancel",
+          "anchor": "bottom-right",
+          "x": 168,
+          "y": 112,
+          "size": 60
+        },
+        {
+          "id": "btn_menu",
+          "label": "Menu",
+          "type": "button",
+          "action": "menu",
+          "anchor": "top-right",
+          "x": 48,
+          "y": 36,
+          "size": 52
+        }
+      ]
+    },
+    "menu": {
+      "hook_verified": false,
+      "hook_symbol": "TBD_verify_via_portify_trace",
+      "canvas_touch_enabled": true,
+      "controls": [
+        {
+          "id": "direct_ui",
+          "label": "Direct Touch",
+          "type": "direct-touch",
+          "action": "confirm",
+          "anchor": "full-screen"
+        },
+        {
+          "id": "btn_back",
+          "label": "Back",
+          "type": "button",
+          "action": "cancel",
+          "anchor": "top-left",
+          "x": 48,
+          "y": 36,
+          "size": 52
+        }
+      ]
+    }
+  }
+}

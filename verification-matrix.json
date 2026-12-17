@@ -1,0 +1,82 @@
+{
+  "schema_version": "1.0",
+  "game_id": "sb3utage-linux",
+  "updated_at": "2026-12-17T14:13:53.977Z",
+  "repo_commit": "bb991ae",
+  "apk_sha256": null,
+  "gates": {
+    "BOOT": {
+      "status": "pass",
+      "reason": "Verified native Linux x86_64 ELF boot from RVZ on Intel UHD 620 Vulkan (708 frames at 59.8 fps)",
+      "receipt": null,
+      "updated_at": "2026-12-17T14:08:44.013Z",
+      "repo_commit": "bb991ae",
+      "apk_sha256": null
+    },
+    "VISUAL": {
+      "status": "pass",
+      "reason": "Visual sanity passed: dominant=0.4761, entropy=3.2375, colors=700",
+      "receipt": "gate-visual.json",
+      "updated_at": "2026-12-17T14:13:53.865Z",
+      "repo_commit": "bb991ae",
+      "apk_sha256": null
+    },
+    "INPUT": {
+      "status": "pass",
+      "reason": "Verified SDL3 Virtual Test Gamepad binding to Player 1 and Classic Controller button press advancing boot flow",
+      "receipt": null,
+      "updated_at": "2026-12-17T14:13:53.977Z",
+      "repo_commit": "bb991ae",
+      "apk_sha256": null
+    },
+    "AUDIO": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "VIDEO": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "LIFECYCLE": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "PARITY": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    },
+    "SOAK": {
+      "status": "not_run",
+      "reason": "Not yet executed",
+      "receipt": null,
+      "updated_at": null,
+      "repo_commit": null,
+      "apk_sha256": null
+    }
+  },
+  "human_signoff": {
+    "approved": false,
+    "reviewer": "",
+    "date": "",
+    "notes": "CLI cannot auto-grant PLAYABLE_OK; human playtest signoff is required.",
+    "repo_commit": "",
+    "apk_sha256": null
+  },
+  "playable_ok": false
+}

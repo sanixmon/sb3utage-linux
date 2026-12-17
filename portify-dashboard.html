@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>portify — Interactive Porting Dashboard & Controls Simulator</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --panel2: #1f2630; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff; --ok: #3fb950;
+    --warn: #d29922; --err: #f85149; --purple: #bc8cff;
+  }
+  [data-theme="light"] {
+    --bg: #f6f8fa; --panel: #ffffff; --panel2: #f0f3f6; --border: #d0d7de;
+    --text: #1f2328; --muted: #656d76; --accent: #0969da; --ok: #1a7f37;
+    --warn: #9a6700; --err: #cf222e; --purple: #8250df;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: var(--panel2); }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .badge.warn { color: var(--warn); border-color: var(--warn); }
+  .badge.err { color: var(--err); border-color: var(--err); }
+  .badge.accent { color: var(--accent); border-color: var(--accent); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  .tab-btn { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
+  .tab-btn.active { color: var(--text); background: var(--panel2); border-color: var(--accent); }
+  main { padding: 18px 20px; max-width: 1320px; margin: 0 auto; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .card.clickable { cursor: pointer; transition: border-color 0.14s ease, transform 0.1s ease; }
+  .card.clickable:hover { border-color: var(--accent); }
+  .card.selected { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok); }
+  .card.inspected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .card h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  button, select, input[type="number"] { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  .sim-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; background: var(--panel); padding: 12px; border-radius: 10px; border: 1px solid var(--border); }
+  .sim-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .device-frame { position: relative; background: #05070a; border: 6px solid #2b323c; border-radius: 24px; overflow: hidden; user-select: none; touch-action: none; background-size: cover; background-position: center; }
+  .safe-area { position: absolute; border: 1.5px dashed rgba(88, 166, 255, 0.55); pointer-events: none; }
+  .notch { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 18px; height: 96px; background: #000; border-radius: 0 12px 12px 0; border: 1px solid #30363d; pointer-events: none; z-index: 20; }
+  .ctrl-node { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; border: 2px solid rgba(255,255,255,0.75); background: rgba(88,166,255,0.32); cursor: grab; user-select: none; touch-action: none; z-index: 10; }
+  .ctrl-node.dragging { cursor: grabbing; }
+  .ctrl-node.circle { border-radius: 50%; }
+  .ctrl-node.rect { border-radius: 10px; }
+  .ctrl-node.zone { border-style: dashed; background: rgba(188,140,255,0.16); border-color: rgba(188,140,255,0.75); }
+  .ctrl-node.active-touch { background: rgba(63,185,80,0.55); border-color: #3fb950; transform: scale(0.96); }
+  .ctrl-node.selected-edit { outline: 2px solid #d29922; outline-offset: 2px; }
+  .ctrl-node.has-warn { border-color: #f85149; background: rgba(248,81,73,0.32); }
+  .warn-box { background: rgba(248,81,73,0.12); border: 1px solid var(--err); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 10px; }
+  .ok-box { background: rgba(63,185,80,0.12); border: 1px solid var(--ok); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 10px; }
+  .checklist label { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13px; cursor: pointer; }
+  code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .steps-flow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .step-chip { font-size: 11px; background: var(--panel2); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>portify <span id="hdr-game" class="badge accent">No Project</span> <span id="hdr-route" class="badge"></span></h1>
+    <div class="muted" id="hdr-meta">Standalone Interactive Porting Dashboard &amp; Controls Simulator</div>
+  </div>
+  <div style="display:flex; gap:8px; align-items:center;">
+    <button id="btn-theme">Toggle Theme</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab-btn active" data-tab="paths">1. Multi-Path &amp; Packaging</button>
+  <button class="tab-btn" data-tab="profile">2. PAL &amp; Pivot Delta</button>
+  <button class="tab-btn" data-tab="simulator">3. Controls Simulator</button>
+  <button class="tab-btn" data-tab="testing">4. Test Lanes &amp; Receipts</button>
+</nav>
+
+<main>
+  <!-- TAB 1 -->
+  <section id="tab-paths" class="tab-panel active">
+    <div class="grid" style="margin-bottom:14px;">
+      <div class="card">
+        <h3>Distribution &amp; Packaging Mode <span id="pkg-mode-badge" class="badge accent"></span></h3>
+        <div id="pkg-details" class="muted"></div>
+      </div>
+      <div class="card">
+        <h3>Graphics, Cooker &amp; PAL</h3>
+        <div id="gfx-details" class="muted"></div>
+      </div>
+    </div>
+    <h2 style="font-size:15px; margin:12px 0 8px;">Porting Path Explorer (Click Any Path Card to Inspect &amp; Compare)</h2>
+    <div id="paths-grid" class="grid"></div>
+    <div id="path-inspector" class="card" style="margin-top:14px;"></div>
+    <div class="card" style="margin-top:14px;">
+      <h3>Gated Milestones</h3>
+      <table id="milestones-table">
+        <thead><tr><th>ID</th><th>Milestone</th><th>Verification Gate</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 2 -->
+  <section id="tab-profile" class="tab-panel">
+    <div class="grid" style="margin-bottom:14px;">
+      <div class="card">
+        <h3>Verified Baseline &amp; Reuse Audit</h3>
+        <div id="profile-summary" class="muted"></div>
+      </div>
+      <div class="card">
+        <h3>Port Chain History</h3>
+        <div id="port-history" class="muted"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:14px;">
+      <h3>Layer Portability Matrix &amp; Coverage Heatmap</h3>
+      <div id="layer-heatmap" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
+      <table id="layers-table">
+        <thead><tr><th>Layer</th><th>API</th><th>Portability</th><th>Evidence</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h3>Verified Assumptions</h3>
+        <ul id="assumptions-list" class="muted" style="padding-left:18px; margin:0;"></ul>
+      </div>
+      <div class="card">
+        <h3>Dependencies (arm64-v8a)</h3>
+        <ul id="deps-list" class="muted" style="padding-left:18px; margin:0;"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3 -->
+  <section id="tab-simulator" class="tab-panel">
+    <div class="sim-toolbar">
+      <label>State: <select id="sim-state"></select></label>
+      <label>Device:
+        <select id="sim-device">
+          <option value="800x450">16:9 Phone (800x450 dp)</option>
+          <option value="900x405">20:9 Tall Phone (900x405 dp)</option>
+          <option value="640x560">Foldable (640x560 dp)</option>
+          <option value="640x480">4:3 Retro Handheld (640x480 dp)</option>
+          <option value="720x720">1:1 Square Handheld (720x720 dp)</option>
+        </select>
+      </label>
+      <label>Mode:
+        <select id="sim-mode">
+          <option value="edit">Edit (Drag &amp; Resize)</option>
+          <option value="play">Multi-Touch Test (Pointer Events)</option>
+        </select>
+      </label>
+      <label>Screenshot BG: <input type="file" id="sim-bg" accept="image/*" style="max-width:190px;" /></label>
+      <button id="btn-export-controls" class="primary">Export controls.json</button>
+    </div>
+
+    <div class="sim-wrap">
+      <div>
+        <div id="device-frame" class="device-frame">
+          <div class="notch"></div>
+          <div id="safe-area" class="safe-area"></div>
+        </div>
+        <div id="sim-state-meta" class="muted" style="margin-top:8px;"></div>
+        <div id="sim-warnings"></div>
+      </div>
+      <div class="card" style="min-width:280px; flex:1;">
+        <h3>Selected Control Inspector</h3>
+        <div id="ctrl-inspector" class="muted">Click any control on the device preview to drag or adjust width/height/coordinates (in dp relative to safe area).</div>
+        <hr style="border:0; border-top:1px solid var(--border); margin:12px 0;" />
+        <h3>Active Pointer Events</h3>
+        <div id="pointer-log" class="muted">Switch to Multi-Touch Test mode and tap/drag controls (works on mobile touchscreen too).</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4 -->
+  <section id="tab-testing" class="tab-panel">
+    <div class="card" style="margin-bottom:14px;">
+      <h3>8-Gate Verification Matrix <span id="playable-badge" class="badge warn">NOT PLAYABLE YET</span></h3>
+      <div class="muted" style="margin-bottom:8px;">Gates are independent (not a linear ladder). <code>PLAYABLE_OK</code> requires every applicable gate to <strong>PASS</strong> plus explicit <strong>human playtest signoff</strong> (bound to non-stale commit &amp; APK digest).</div>
+      <div id="matrix-grid" class="grid" style="grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));"></div>
+      <div id="signoff-status" class="muted" style="margin-top:8px;"></div>
+    </div>
+    <div id="patterns-card" class="card" style="margin-bottom:14px; display:none;">
+      <h3>Matched Historical Failure Patterns</h3>
+      <div id="patterns-list"></div>
+    </div>
+    <div id="loc-stream-grid" class="grid" style="margin-bottom:14px; display:none;">
+      <div id="stream-card" class="card">
+        <h3>Fixed-Budget Lazy Streaming</h3>
+        <div id="stream-details" class="muted"></div>
+      </div>
+      <div id="loc-card" class="card">
+        <h3>3-Pass Localization Status</h3>
+        <div id="loc-details" class="muted"></div>
+      </div>
+    </div>
+    <div class="grid" style="margin-bottom:14px;">
+      <div class="card">
+        <h3>Five Verification Lanes</h3>
+        <ul class="muted" style="padding-left:18px; margin:0;">
+          <li><strong>headless:</strong> Authoritative JSON Schemas, pure-Node ELF64/ZIP64 16 KB/TEXTREL/statx checks, clean-shell hygiene</li>
+          <li><strong>adb:</strong> Multi-process Android device install, <code>logcat</code>, <code>PortifyHealth</code>, <code>screencap</code>, &amp; <code>--torture</code> automation</li>
+          <li><strong>avd:</strong> 16 KB Android Emulator verification, aspect matrix, &amp; automated lifecycle stress</li>
+          <li><strong>pc:</strong> Native Windows/Linux/macOS binary architecture, library dependency, &amp; headless health smoke runner</li>
+          <li><strong>parity:</strong> Aspect-normalized resampled 16x9 block-grid SSIM visual diff vs reference hardware/emulator</li>
+        </ul>
+      </div>
+      <div class="card checklist" id="torture-checklist">
+        <h3>Mandatory 8-Point Pre-Release Torture Checklist <span id="torture-count" class="badge warn">0/8 Verified</span></h3>
+        <label><input type="checkbox" data-torture="0" /> Lock &amp; unlock screen 20 consecutive times</label>
+        <label><input type="checkbox" data-torture="1" /> Switch apps during loading and while saving</label>
+        <label><input type="checkbox" data-torture="2" /> Incoming call / notification during active gameplay</label>
+        <label><input type="checkbox" data-torture="3" /> Hot-plug &amp; unplug Bluetooth gamepad and headset</label>
+        <label><input type="checkbox" data-torture="4" /> Enable Developer Option "Don't keep activities"</label>
+        <label><input type="checkbox" data-torture="5" /> Kill process via <code>adb shell am kill</code> and verify save</label>
+        <label><input type="checkbox" data-torture="6" /> Play 30 minutes continuously logging FPS &amp; thermal state</label>
+        <label><input type="checkbox" data-torture="7" /> Verify on Adreno, Mali, and a 16 KB page-size device/emulator</label>
+      </div>
+    </div>
+    <h2 style="font-size:15px; margin:12px 0 8px;">Cryptographic Gate Receipts</h2>
+    <div id="receipts-grid" class="grid"></div>
+  </section>
+</main>
+
+<script>
+const PORTIFY_DATA = {"generated_at":"2026-12-17T14:22:46.964Z","portify_version":"2.2.0","plan":{"schema_version":"1.0","game_id":"sb3utage-linux","game_title":"Sengoku Basara 3 Utage","source_platform":"wii","target_platform":"linux-x64","selected_path":"static-recomp","alternative_paths":[{"path":"decomp-reimpl","feasibility":"experimental","effort":"medium","summary":"Alternative decomp-reimpl pathway (audit required before switching).","blockers":[],"steps":[]},{"path":"engine-runtime-swap","feasibility":"experimental","effort":"medium","summary":"Alternative engine-runtime-swap pathway (audit required before switching).","blockers":[],"steps":[]},{"path":"engine-rebuild","feasibility":"experimental","effort":"medium","summary":"Alternative engine-rebuild pathway (audit required before switching).","blockers":[],"steps":[]},{"path":"embedded-emulator","feasibility":"viable","effort":"medium","summary":"Alternative embedded-emulator pathway (audit required before switching).","blockers":[],"steps":[]},{"path":"pivot-delta","feasibility":"experimental","effort":"medium","summary":"Alternative pivot-delta pathway (audit required before switching).","blockers":[],"steps":[]}],"packaging":{"mode":"decoupled-shell","distribution":"pc-portable","package_name":"id.portify.sb3utagelinux","app_name":"Sengoku Basara 3 Utage","icon_source":"runtime/assets/icon/basara.ico","shell_dir":".","page_size_16kb":false,"offline_by_design":true,"cooker_location":"pc-companion-pack"},"graphics":{"backend":"vulkan","texture_target":"bcn","shader_pipeline":"source -\u003e glslang/DXC -\u003e SPIR-V -\u003e Vulkan","pipeline_cache":true},"pal_vfs":{"pal_base":"sdl3","case_insensitive_vfs":true,"atomic_saves":true,"thermal_scaling":false},"milestones":[{"id":"M0","title":"Doctor & PC Baseline Build","gate":"portify doctor feasible + PC build passes","status":"pending"},{"id":"M1","title":"PAL & VFS Boot","gate":"Main menu boots on target platform","status":"pending"},{"id":"M2","title":"Renderer & Shaders","gate":"One level renders cleanly across target GPUs","status":"pending"},{"id":"M3","title":"Lifecycle, Saves & Cooker","gate":"8-point torture tests + reproducible import SHA-256","status":"pending"},{"id":"M4","title":"Verified Controls & Pivot","gate":"Game completable via controls + port-profile.json extracted","status":"pending"}]},"profile":{"schema_version":"1.0","game":{"id":"sb3utage-linux","title":"Sengoku Basara 3 Utage","code_origin":"static_recomp","license":"GPL-3.0"},"baseline":{"repo_commit":"bb991ae","toolchain":{"ndk":"r28","sdl":"3"}},"ports":[{"from":"wii","to":"linux-x64","path":"static-recomp","status":"in_progress","recorded_at":"2026-12-17"}],"layers":[{"name":"game_logic","portability":"unknown","evidence":[]},{"name":"renderer","api":"unknown","portability":"unknown","evidence":[]},{"name":"window_input","portability":"platform_specific","evidence":[]},{"name":"audio","portability":"unknown","evidence":[]},{"name":"vfs_saves","portability":"adapt","evidence":[]}],"assumptions":[{"claim":"little_endian","verified":false}],"dependencies":[],"patches":[],"assets":{"manifest":"assets.manifest.json","profiles":[]}},"controls":{"schema_version":"1.0","hook_policy":"verified-runtime-stack","runtime_rules":{"lock_pointer_per_control":true,"release_all_on_state_change":true,"auto_hide_on_gamepad":true,"min_touch_target_dp":48},"actions":["move","confirm","cancel","menu"],"desktop_bindings":{"move":{"keyboard":["W","A","S","D"],"gamepad":"left_stick"},"confirm":{"keyboard":["Space","Enter"],"gamepad":"south"},"cancel":{"keyboard":["Escape","Backspace"],"gamepad":"east"},"menu":{"keyboard":["Tab"],"gamepad":"start"}},"states":{"gameplay":{"hook_verified":false,"hook_symbol":"TBD_verify_via_portify_trace","canvas_touch_enabled":false,"controls":[{"id":"stick_move","label":"Move","type":"stick","action":"move","anchor":"bottom-left","x":96,"y":96,"size":128},{"id":"btn_confirm","label":"A","type":"button","action":"confirm","anchor":"bottom-right","x":84,"y":80,"size":68},{"id":"btn_cancel","label":"B","type":"button","action":"cancel","anchor":"bottom-right","x":168,"y":112,"size":60},{"id":"btn_menu","label":"Menu","type":"button","action":"menu","anchor":"top-right","x":48,"y":36,"size":52}]},"menu":{"hook_verified":false,"hook_symbol":"TBD_verify_via_portify_trace","canvas_touch_enabled":true,"controls":[{"id":"direct_ui","label":"Direct Touch","type":"direct-touch","action":"confirm","anchor":"full-screen"},{"id":"btn_back","label":"Back","type":"button","action":"cancel","anchor":"top-left","x":48,"y":36,"size":52}]}}},"matrix":{"schema_version":"1.0","game_id":"sb3utage-linux","updated_at":"2026-12-17T14:13:53.977Z","repo_commit":"bb991ae","apk_sha256":null,"gates":{"BOOT":{"status":"pass","reason":"Verified native Linux x86_64 ELF boot from RVZ on Intel UHD 620 Vulkan (708 frames at 59.8 fps)","receipt":null,"updated_at":"2026-12-17T14:08:44.013Z","repo_commit":"bb991ae","apk_sha256":null},"VISUAL":{"status":"pass","reason":"Visual sanity passed: dominant=0.4761, entropy=3.2375, colors=700","receipt":"gate-visual.json","updated_at":"2026-12-17T14:13:53.865Z","repo_commit":"bb991ae","apk_sha256":null},"INPUT":{"status":"pass","reason":"Verified SDL3 Virtual Test Gamepad binding to Player 1 and Classic Controller button press advancing boot flow","receipt":null,"updated_at":"2026-12-17T14:13:53.977Z","repo_commit":"bb991ae","apk_sha256":null},"AUDIO":{"status":"not_run","reason":"Not yet executed","receipt":null,"updated_at":null,"repo_commit":null,"apk_sha256":null},"VIDEO":{"status":"not_run","reason":"Not yet executed","receipt":null,"updated_at":null,"repo_commit":null,"apk_sha256":null},"LIFECYCLE":{"status":"not_run","reason":"Not yet executed","receipt":null,"updated_at":null,"repo_commit":null,"apk_sha256":null},"PARITY":{"status":"not_run","reason":"Not yet executed","receipt":null,"updated_at":null,"repo_commit":null,"apk_sha256":null},"SOAK":{"status":"not_run","reason":"Not yet executed","receipt":null,"updated_at":null,"repo_commit":null,"apk_sha256":null}},"human_signoff":{"approved":false,"reviewer":"","date":"","notes":"CLI cannot auto-grant PLAYABLE_OK; human playtest signoff is required.","repo_commit":"","apk_sha256":null},"playable_ok":false},"localization":null,"matched_patterns":[],"receipts":[{"file":"gate-doctor.json","integrity":"VALID","schema_version":"1.0","portify_version":"2.2.0","repo_commit":"bb991ae","repo_dirty":true,"command":"doctor","lane":"static","timestamp":"2026-12-17T13:43:14.180Z","feasibility":"conditional","result":"PASSED","passed":true,"required_checks":["schema.port-plan","schema.port-profile","schema.controls","doctor.vfs-case-collisions"],"feasibility_scores":{"recommended_path":"decomp-reimpl","ranked_paths":[{"path":"decomp-reimpl","score":88,"tier":"recommended"},{"path":"embedded-emulator","score":85,"tier":"recommended"},{"path":"engine-rebuild","score":78,"tier":"recommended"},{"path":"pivot-delta","score":75,"tier":"recommended"},{"path":"static-recomp","score":45,"tier":"viable"},{"path":"engine-runtime-swap","score":5,"tier":"blocked"}],"abi_bridge_advisory":null},"matched_patterns":[],"checks":[{"id":"schema.port-plan","status":"pass","message":"port-plan.json valid (JSON Schema + cross-field target rules)"},{"id":"schema.port-profile","status":"pass","message":"port-profile.json valid (JSON Schema + game_id match)"},{"id":"schema.controls","status":"pass","message":"controls.json valid (JSON Schema, all targets \u003e= 48dp, all actions declared)"},{"id":"controls.hook-verification","status":"warn","message":"2 state(s) not yet runtime-hook verified (gameplay, menu); use manual layout switcher until portify trace --approve passes"},{"id":"schema.recipegame","status":"pass","message":"recipegame.json valid"},{"id":"doctor.code-origin","status":"pass","message":"code_origin 'source' compatible with path 'static-recomp'"},{"id":"doctor.arm64-deps","status":"pass","message":"All declared dependencies verified or stubbed for arm64"},{"id":"doctor.stale-contract","status":"warn","message":"Possible stale workspace contracts: port-plan.json ('sb3utage-linux') does not match --source ('[INDapk.com] Sengoku Basara 3 - Utage (Japan) RVZ.rvz'). Isolate per-game under ports/\u003cgame-id\u003e."},{"id":"doctor.source-image","status":"warn","message":"Detected Wii / Dolphin compressed disc image '[INDapk.com] Sengoku Basara 3 - Utage (Japan) RVZ.rvz' (3713.5 MB). Extract DOL/REL executables via Dolphin/wit for static analysis or use embedded-emulator."},{"id":"doctor.vfs-case-collisions","status":"pass","message":"No case-sensitivity path collisions detected"},{"id":"doctor.page-size-4096","status":"warn","message":"Potential hardcoded 4096 page-size assumptions in: aurora/lib/dolphin/gx/GXTexture.cpp, aurora/lib/gfx/pipeline_cache.cpp, aurora/lib/gfx/texture_replacement.cpp, aurora/lib/gx/command_processor.cpp, aurora/lib/gx/frame_interpolation.cpp, aurora/lib/gx/gx.cpp, aurora/lib/vulkan/vk_webgpu.cpp, aurora/tests/os_alloc_test.cpp, runtime/include/abi_bridge.h, runtime/src/audio_backend.cpp, runtime/src/hle/gx/gx_internal.h, runtime/src/hle/os/os_report.cpp, runtime/src/hle/storage/dvd.cpp, runtime/src/host_cpu_baseline.cpp, runtime/src/main.cpp, runtime/tests/disc_read_bench.cpp, runtime/tests/nand_save_tests.cpp, runtime/third_party/cryptopp/cryptlib.cpp, runtime/third_party/cryptopp/donna_32.cpp, runtime/third_party/cryptopp/donna_64.cpp, runtime/third_party/cryptopp/rijndael.cpp, runtime/third_party/libco/aarch64.c, runtime/third_party/libco/amd64.c, runtime/third_party/libco/arm.c, runtime/third_party/libco/ppc.c, runtime/third_party/libco/x86.c, runtime/third_party/pugixml/pugiconfig.hpp, runtime/third_party/pugixml/pugixml.cpp","repair_hint":"Replace hardcoded 4096 with sysconf(_SC_PAGESIZE) for 16 KB Android devices."},{"id":"doctor.manifest-largeheap","status":"warn","message":"android:largeHeap=\"true\" detected in app/src/main/AndroidManifest.xml (masks leaks and causes GC spikes)","repair_hint":"Remove android:largeHeap=\"true\" from AndroidManifest.xml and enforce fixed native/GPU memory budgets."}],"artifacts":[],"digest_sha256":"fc1ad2e432b01660215e7b1bc4dab12eb016c67ac60f1b72c84265a9e4dfb999"},{"file":"gate-validate.json","integrity":"VALID","schema_version":"1.0","portify_version":"2.2.0","repo_commit":"bb991ae","repo_dirty":true,"command":"validate","lane":"static","timestamp":"2026-12-17T13:45:09.488Z","result":"PASSED","passed":true,"required_checks":["schema.port-plan","schema.port-profile","schema.controls","schema.recipegame"],"checks":[{"id":"schema.port-plan","status":"pass","message":"port-plan.json valid (JSON Schema + cross-field target rules)"},{"id":"schema.port-profile","status":"pass","message":"port-profile.json valid (JSON Schema + game_id match)"},{"id":"schema.controls","status":"pass","message":"controls.json valid (JSON Schema, all targets \u003e= 48dp, all actions declared)"},{"id":"controls.hook-verification","status":"warn","message":"2 state(s) not yet runtime-hook verified (gameplay, menu); use manual layout switcher until portify trace --approve passes"},{"id":"schema.recipegame","status":"pass","message":"recipegame.json valid"}],"artifacts":["port-plan.json","port-profile.json","controls.json"],"digest_sha256":"14a744823b778b5eb688b9540e7540d3962ec8ea139dc04be98f10c336ad9f77"},{"file":"gate-verify-headless.json","integrity":"VALID","schema_version":"1.0","portify_version":"2.2.0","repo_commit":"bb991ae","repo_dirty":true,"command":"verify","lane":"headless","timestamp":"2026-12-17T14:07:18.811Z","apk_sha256":null,"device_serial":null,"result":"FAILED","passed":false,"required_checks":["schema.port-plan","schema.port-profile","schema.controls","verify.clean-shell-assets"],"checks":[{"id":"schema.port-plan","status":"pass","message":"port-plan.json valid (JSON Schema + cross-field target rules)"},{"id":"schema.port-profile","status":"pass","message":"port-profile.json valid (JSON Schema + game_id match)"},{"id":"schema.controls","status":"pass","message":"controls.json valid (JSON Schema, all targets \u003e= 48dp, all actions declared)"},{"id":"controls.hook-verification","status":"warn","message":"2 state(s) not yet runtime-hook verified (gameplay, menu); use manual layout switcher until portify trace --approve passes"},{"id":"schema.matrix","status":"pass","message":"verification-matrix.json valid"},{"id":"schema.recipegame","status":"pass","message":"recipegame.json valid"},{"id":"verify.clean-shell-assets","status":"fail","message":"Commercial/binary game files found in shell dir (/home/sanimon/Workspace/ports/sb3utage-linux): generated/base_translation_sources.bin [large binary payload (297 MB)]","repair_hint":"Remove commercial ROMs/ISOs/archives from the decoupled-shell directory."},{"id":"verify.16kb-elf","status":"skip","message":"Pass --so-dir \u003cdir\u003e or --apk \u003cfile.apk\u003e to run pure-Node ELF 16 KB / TEXTREL / statx check"},{"id":"verify.16kb-apk","status":"skip","message":"Pass --apk \u003cfile.apk\u003e to verify 16 KB APK alignment, signature & aapt2 branding"}],"artifacts":[],"digest_sha256":"727b49b767de0b94a12d25e064d28585b0ee3ad0807cba84e46707da974ae4e5"},{"file":"gate-visual.json","integrity":"VALID","schema_version":"1.0","portify_version":"2.2.0","repo_commit":"bb991ae","repo_dirty":true,"command":"visual","lane":"static","timestamp":"2026-12-17T14:13:53.866Z","checkpoint":"indo_overlay_boot","visual_outcome":"pass","frame_stats":{"dominant":0.4761,"entropy":3.2375,"colors":700,"mean_luma":50.4,"samples":518400},"motion_diff":null,"result":"PASSED","passed":true,"required_checks":["visual.sanity"],"checks":[{"id":"visual.sanity","status":"pass","message":"Visual sanity passed: dominant=0.4761, entropy=3.2375, colors=700"}],"artifacts":["/home/sanimon/.gemini/antigravity-cli/brain/22bf156a-fb6c-4cad-b631-4f24b7eb5e5d/scratch/indo_boot_shot.png"],"digest_sha256":"a94d442734f363e6627c39303eb66ad08c79b326b15b1b90204c2faf2e41413d"}]};
+
+const ALL_PATHS = [
+  {
+    path: "static-recomp",
+    label: "Static Recompilation",
+    desc: "AOT binary-to-C++ translation + split-ABI dlopen runtime + TOML function maps.",
+    when: "Console ELF/XEX/ROM binaries (N64, PSP, PS2, Xbox 360) with an active static recompiler.",
+    toolchain: "N64Recomp / PS2Recomp / XenonRecomp + NDK r28+ Clang (-O2/PGO) + SDL3 Vulkan + portify_pal.h",
+    tradeoffs: "Near-native arm64 speed & custom Vulkan enhancements; high upfront effort for microcode/HLE guest structs."
+  },
+  {
+    path: "decomp-reimpl",
+    label: "Decomp / Native Reimpl",
+    desc: "Matching/non-matching decomp or clean-room C++/Rust engine with decoupled assets.",
+    when: "Source/decompilation available or clean-room archive/script format reimplementation (e.g. classic VNs, DevilutionX, OpenMW).",
+    toolchain: "CMake + NDK r28+ / Rust cargo-ndk + SDL3 PAL + decoupled VFS (.o2r / SAF archive)",
+    tradeoffs: "Maximum long-term portability across PC & Android; requires complete engine/format fidelity."
+  },
+  {
+    path: "engine-runtime-swap",
+    label: "Engine Runtime Swap",
+    desc: "Target-native Godot/Unity Mono/RPG Maker shell + PC SDK stubs + atomic SAF ZIP importer.",
+    when: "PC games on portable runtimes (Godot 3/4, Unity Mono, RPG Maker VX Ace/MV/MZ, Love2D, XNA/FNA). Note: Unity IL2CPP cannot use dnlib CIL patching.",
+    toolchain: "Starter shells (godot4-decoupled, rpgmv-webview VirtualHttpsVfsIntercept, mkxpz-rgss3) + StubPatcher",
+    tradeoffs: "Fastest path to 100% logic parity without source code; blocked if runtime is AOT-locked (IL2CPP) or DX11 compute-only."
+  },
+  {
+    path: "engine-rebuild",
+    label: "Engine Rebuild",
+    desc: "Rebuild or migrate owned source & assets onto a modern cross-platform engine.",
+    when: "Owned IP or open-source titles trapped on obsolete 32-bit/Flash/DX8 engines.",
+    toolchain: "Target cross-platform engine (Godot 4, SDL3, Unity 6) + deterministic simulation replay harness",
+    tradeoffs: "Cleanest modern architecture & 16 KB compliance; highest risk of subtle gameplay feel drift without replay tests."
+  },
+  {
+    path: "embedded-emulator",
+    label: "Embedded Emulator",
+    desc: "Curated emulator/libretro wrapper with per-game profile & custom touch overlay.",
+    when: "Binary-only titles where static-recomp or engine-runtime-swap is infeasible (e.g. Unity <2017.4 under strict arm64+16KB rules).",
+    toolchain: "16 KB-aligned libretro/standalone core + pre-warmed shader cache + controls.json manual switcher",
+    tradeoffs: "Lowest engineering risk & highest compatibility; higher CPU/thermal draw and restricted deep UI customization."
+  },
+  {
+    path: "pivot-delta",
+    label: "Pivot Delta (Chained)",
+    desc: "Pivot from an audited port-profile.json (e.g. Console->PC->Android or Mobile->PC).",
+    when: "A verified port already exists with audited layer portability and baseline commit evidence.",
+    toolchain: "portify pivot delta analyzer + shared controls.json desktop_bindings/touch states",
+    tradeoffs: "Reuses 100% of verified agnostic simulation/audio layers; requires non-stale evidence & target assumption audit."
+  }
+];
+
+const state = {
+  data: PORTIFY_DATA || { plan: null, profile: null, controls: null, receipts: [] },
+  inspectedPath: null,
+  selectedState: null,
+  selectedCtrlId: null,
+  activePointers: new Map(),
+  ctrlNodes: new Map(),
+};
+
+document.getElementById("btn-theme").onclick = () => {
+  const cur = document.documentElement.getAttribute("data-theme");
+  document.documentElement.setAttribute("data-theme", cur === "light" ? "dark" : "light");
+};
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab === "simulator") rebuildSimulatorNodes();
+  };
+});
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderHeader() {
+  const plan = state.data.plan;
+  if (!plan) return;
+  document.getElementById("hdr-game").textContent = plan.game_title || plan.game_id;
+  document.getElementById("hdr-route").textContent = `${plan.source_platform} -> ${plan.target_platform} (${plan.selected_path})`;
+  document.getElementById("hdr-meta").textContent = `portify v${state.data.portify_version || "2.2.0"} • Generated ${state.data.generated_at || ""}`;
+}
+
+function renderPathInspector(altMap) {
+  const plan = state.data.plan;
+  const box = document.getElementById("path-inspector");
+  if (!box) return;
+  const targetPath = state.inspectedPath || plan?.selected_path || ALL_PATHS[0].path;
+  const meta = ALL_PATHS.find((x) => x.path === targetPath) || ALL_PATHS[0];
+  const alt = altMap.get(meta.path);
+  const isSel = plan && meta.path === plan.selected_path;
+  const feas = isSel ? "selected" : (alt?.feasibility || "unassessed");
+  const badgeCls = isSel ? "ok" : feas === "infeasible" ? "err" : feas === "viable" || feas === "recommended" ? "accent" : "warn";
+
+  box.innerHTML = `
+    <h3>Inspecting Path: ${esc(meta.label)} (<code>${esc(meta.path)}</code>)
+      <span class="badge ${badgeCls}">${isSel ? "ACTIVE SELECTED PATH" : esc(feas.toUpperCase())}</span>
+    </h3>
+    <div class="muted" style="margin-bottom:8px;">${esc(alt?.summary || meta.desc)}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; font-size:13px;">
+      <div><strong>When to Choose:</strong><div class="muted">${esc(meta.when)}</div></div>
+      <div><strong>Reference Toolchain:</strong><div class="muted"><code>${esc(meta.toolchain)}</code></div></div>
+      <div><strong>Engineering Trade-offs:</strong><div class="muted">${esc(meta.tradeoffs)}</div></div>
+    </div>
+    ${alt?.effort ? `<div class="muted" style="margin-top:8px;"><strong>Estimated Effort:</strong> <code>${esc(alt.effort)}</code></div>` : ""}
+    ${alt?.blockers?.length ? `<div class="warn-box"><strong>Recorded Blockers:</strong> ${esc(alt.blockers.join(" • "))}</div>` : ""}
+    ${alt?.steps?.length ? `<div class="steps-flow" style="margin-top:10px;">${alt.steps.map((s, idx) => `<span class="step-chip">${idx + 1}. ${esc(s)}</span>`).join("")}</div>` : ""}
+  `;
+}
+
+function renderPaths() {
+  const plan = state.data.plan;
+  if (!plan) return;
+  if (!state.inspectedPath) state.inspectedPath = plan.selected_path;
+
+  document.getElementById("pkg-mode-badge").textContent = plan.packaging.mode;
+  document.getElementById("pkg-details").innerHTML = `
+    <div><strong>Distribution:</strong> <code>${esc(plan.packaging.distribution)}</code></div>
+    <div><strong>Package Name:</strong> <code>${esc(plan.packaging.package_name || "TBD")}</code></div>
+    <div><strong>16 KB Page Size:</strong> ${plan.packaging.page_size_16kb ? '<span class="badge ok">Enforced</span>' : '<span class="badge warn">Relaxed / Off</span>'}</div>
+    <div><strong>Cooker Location:</strong> <code>${esc(plan.packaging.cooker_location || "pc-build-time")}</code></div>
+    <div><strong>Offline by Design:</strong> ${plan.packaging.offline_by_design ? "Yes (INTERNET stripped)" : "No"}</div>
+  `;
+  document.getElementById("gfx-details").innerHTML = `
+    <div><strong>Graphics Backend:</strong> <code>${esc(plan.graphics.backend)}</code></div>
+    <div><strong>Texture Target:</strong> <code>${esc(plan.graphics.texture_target || "astc/etc2")}</code></div>
+    <div><strong>Shader Pipeline:</strong> ${esc(plan.graphics.shader_pipeline || "SPIR-V")}</div>
+    <div><strong>PAL Base:</strong> <code>${esc(plan.pal_vfs?.pal_base || "sdl3")}</code> • Atomic Saves: ${plan.pal_vfs?.atomic_saves ? "Yes" : "No"} • Thermal Scaling: ${plan.pal_vfs?.thermal_scaling ? "Yes" : "No"}</div>
+  `;
+
+  const altMap = new Map((plan.alternative_paths || []).map((a) => [a.path, a]));
+  const grid = document.getElementById("paths-grid");
+  grid.innerHTML = "";
+  for (const item of ALL_PATHS) {
+    const isSel = item.path === plan.selected_path;
+    const isInsp = item.path === state.inspectedPath;
+    const alt = altMap.get(item.path);
+    const feas = isSel ? "recommended" : (alt?.feasibility || "unassessed");
+    const badgeCls = isSel ? "ok" : feas === "infeasible" ? "err" : feas === "viable" ? "accent" : "warn";
+    const card = document.createElement("div");
+    card.className = "card clickable" + (isSel ? " selected" : "") + (isInsp ? " inspected" : "");
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.innerHTML = `
+      <h3>${esc(item.label)} <span class="badge ${badgeCls}">${isSel ? "SELECTED" : esc(feas)}</span></h3>
+      <div class="muted">${esc(alt?.summary || item.desc)}</div>
+      ${alt?.blockers?.length ? `<div class="muted" style="margin-top:6px; color:var(--err);">Blockers: ${esc(alt.blockers.join("; "))}</div>` : ""}
+      ${alt?.steps?.length ? `<div class="steps-flow">${alt.steps.map((s) => `<span class="step-chip">${esc(s)}</span>`).join("")}</div>` : ""}
+    `;
+    const selectCard = () => {
+      state.inspectedPath = item.path;
+      renderPaths();
+    };
+    card.onclick = selectCard;
+    card.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        selectCard();
+      }
+    };
+    grid.appendChild(card);
+  }
+  renderPathInspector(altMap);
+
+  const tbody = document.querySelector("#milestones-table tbody");
+  tbody.innerHTML = (plan.milestones || []).map((m) => {
+    const cls = m.status === "passed" ? "ok" : m.status === "blocked" ? "err" : m.status === "in_progress" ? "accent" : "";
+    return `<tr><td><code>${esc(m.id)}</code></td><td>${esc(m.title)}</td><td class="muted">${esc(m.gate)}</td><td><span class="badge ${cls}">${esc(m.status)}</span></td></tr>`;
+  }).join("");
+}
+
+function renderProfile() {
+  const pr = state.data.profile;
+  if (!pr) return;
+  const counts = { agnostic: 0, adapt: 0, platform_specific: 0, unknown: 0 };
+  for (const l of pr.layers || []) counts[l.portability] = (counts[l.portability] || 0) + 1;
+  const total = (pr.layers || []).length || 1;
+  const reuseStr = counts.unknown > 0
+    ? `<span class="badge warn">Audit Required (${counts.unknown} unknown)</span>`
+    : `<span class="badge ok">${Math.round((counts.agnostic / total) * 100)}% Direct Reuse (${counts.agnostic}/${total} agnostic)</span>`;
+
+  document.getElementById("profile-summary").innerHTML = `
+    <div><strong>Code Origin:</strong> <code>${esc(pr.game.code_origin)}</code> • <strong>License:</strong> <code>${esc(pr.game.license)}</code></div>
+    <div><strong>Baseline Commit:</strong> <code>${esc(pr.baseline.repo_commit)}</code></div>
+    <div style="margin-top:6px;"><strong>Audited Reuse:</strong> ${reuseStr}</div>
+  `;
+  document.getElementById("port-history").innerHTML = (pr.ports || []).map((p) =>
+    `<div><code>${esc(p.from)} -> ${esc(p.to)}</code> <span class="badge ${p.status === "verified" ? "ok" : "accent"}">${esc(p.status)}</span> ${esc(p.recorded_at || "")}</div>`
+  ).join("");
+
+  const hm = document.getElementById("layer-heatmap");
+  if (hm) {
+    hm.innerHTML = (pr.layers || []).map((l) => {
+      const cls = l.portability === "agnostic" ? "ok" : l.portability === "adapt" ? "accent" : l.portability === "unknown" ? "warn" : "err";
+      return `<span class="badge ${cls}" title="${esc(l.api || "")}: ${esc(l.portability)}">${esc(l.name)} · ${esc(l.portability)}</span>`;
+    }).join("");
+  }
+
+  document.querySelector("#layers-table tbody").innerHTML = (pr.layers || []).map((l) => {
+    const cls = l.portability === "agnostic" ? "ok" : l.portability === "adapt" ? "accent" : l.portability === "unknown" ? "warn" : "err";
+    return `<tr><td><strong>${esc(l.name)}</strong></td><td><code>${esc(l.api || "-")}</code></td><td><span class="badge ${cls}">${esc(l.portability)}</span></td><td class="muted">${esc((l.evidence || []).join(", ") || "None")}</td></tr>`;
+  }).join("");
+
+  document.getElementById("assumptions-list").innerHTML = (pr.assumptions || []).map((a) =>
+    `<li><code>${esc(a.claim)}</code> — <span class="badge ${a.verified ? "ok" : "warn"}">${a.verified ? "verified" : "unverified"}</span></li>`
+  ).join("") || "<li>None recorded</li>";
+
+  document.getElementById("deps-list").innerHTML = (pr.dependencies || []).map((d) => {
+    const cls = d.arm64 === "verified" || d.arm64 === "stubbed" ? "ok" : d.arm64 === "incompatible" ? "err" : "warn";
+    return `<li><strong>${esc(d.name)}</strong> ${esc(d.version || "")} — <span class="badge ${cls}">arm64: ${esc(d.arm64)}</span></li>`;
+  }).join("") || "<li>None declared</li>";
+}
+
+function getDeviceSpec() {
+  const [w, h] = document.getElementById("sim-device").value.split("x").map(Number);
+  const availW = Math.max(320, (window.innerWidth || 960) - 70);
+  const scale = Math.min(1, availW / w);
+  const insetL = 24, insetR = 16, insetT = 12, insetB = 16;
+  return { w, h, scale, insetL, insetR, insetT, insetB };
+}
+
+/**
+ * Canonical control dimension & safe-area anchor solver.
+ * Uses nullish coalescing (`??`) — NEVER `||` — so `size: 0` or `width: 0` is preserved and caught as `< 48dp`!
+ */
+function resolveControlDimensions(ctrl) {
+  const cw = ctrl.width ?? ctrl.size ?? 64;
+  const ch = ctrl.height ?? ctrl.size ?? 64;
+  return { cw: Number(cw), ch: Number(ch) };
+}
+
+function computeControlRect(ctrl, spec) {
+  const sw = spec.w - spec.insetL - spec.insetR;
+  const sh = spec.h - spec.insetT - spec.insetB;
+  const isRegionAnchor = ctrl.anchor === "full-screen" || ctrl.anchor === "right-half" || ctrl.anchor === "left-half";
+  const isZoneType = ctrl.type === "drag-zone" || ctrl.type === "direct-touch";
+
+  if (ctrl.anchor === "full-screen") return { x: spec.insetL, y: spec.insetT, w: sw, h: sh, isZone: true, movable: false };
+  if (ctrl.anchor === "right-half") return { x: spec.insetL + sw / 2, y: spec.insetT, w: sw / 2, h: sh, isZone: true, movable: false };
+  if (ctrl.anchor === "left-half") return { x: spec.insetL, y: spec.insetT, w: sw / 2, h: sh, isZone: true, movable: false };
+
+  const { cw, ch } = resolveControlDimensions(ctrl);
+  const ox = ctrl.x ?? (ctrl.anchor === "center" ? 0 : 80);
+  const oy = ctrl.y ?? (ctrl.anchor === "center" ? 0 : 80);
+  let cx = spec.insetL + ox;
+  let cy = spec.insetT + oy;
+  if (ctrl.anchor === "bottom-left") { cx = spec.insetL + ox; cy = spec.h - spec.insetB - oy; }
+  else if (ctrl.anchor === "bottom-right") { cx = spec.w - spec.insetR - ox; cy = spec.h - spec.insetB - oy; }
+  else if (ctrl.anchor === "top-left") { cx = spec.insetL + ox; cy = spec.insetT + oy; }
+  else if (ctrl.anchor === "top-right") { cx = spec.w - spec.insetR - ox; cy = spec.insetT + oy; }
+  else if (ctrl.anchor === "center") { cx = spec.insetL + sw / 2 + ox; cy = spec.insetT + sh / 2 + oy; }
+
+  return { x: cx - cw / 2, y: cy - ch / 2, w: cw, h: ch, isZone: isZoneType || isRegionAnchor, movable: true };
+}
+
+/**
+ * Update positions, dimensions, and warnings IN-PLACE without removing DOM elements!
+ * Keeping `.ctrl-node` elements alive in the DOM preserves `setPointerCapture()` throughout continuous drags.
+ */
+function syncSimulatorLayout() {
+  const ctrlsData = state.data.controls;
+  if (!ctrlsData || !ctrlsData.states || !state.selectedState) return;
+  const stDef = ctrlsData.states[state.selectedState];
+  if (!stDef) return;
+
+  const minDp = ctrlsData.runtime_rules?.min_touch_target_dp ?? 48;
+  const spec = getDeviceSpec();
+  const frame = document.getElementById("device-frame");
+  frame.style.width = Math.round(spec.w * spec.scale) + "px";
+  frame.style.height = Math.round(spec.h * spec.scale) + "px";
+
+  const safe = document.getElementById("safe-area");
+  safe.style.left = Math.round(spec.insetL * spec.scale) + "px";
+  safe.style.top = Math.round(spec.insetT * spec.scale) + "px";
+  safe.style.width = Math.round((spec.w - spec.insetL - spec.insetR) * spec.scale) + "px";
+  safe.style.height = Math.round((spec.h - spec.insetT - spec.insetB) * spec.scale) + "px";
+
+  document.getElementById("sim-state-meta").innerHTML = `
+    Hook: <span class="badge ${stDef.hook_verified ? "ok" : "warn"}">${stDef.hook_verified ? "Verified" : "Unverified"} (${esc(stDef.hook_symbol || "none")})</span>
+    • Canvas Tap: <span class="badge">${stDef.canvas_touch_enabled ? "Enabled (Direct Touch)" : "Disabled (Overlay Only)"}</span>
+  `;
+
+  const warnings = [];
+  const rects = [];
+
+  for (const ctrl of stDef.controls || []) {
+    const r = computeControlRect(ctrl, spec);
+    const ctrlWarns = [];
+    if (!r.isZone) {
+      if (Math.min(r.w, r.h) < minDp) {
+        ctrlWarns.push(`${ctrl.id}: size ${Math.round(Math.min(r.w, r.h))}dp < ${minDp}dp minimum`);
+      }
+      if (r.x < spec.insetL || r.y < spec.insetT || r.x + r.w > spec.w - spec.insetR || r.y + r.h > spec.h - spec.insetB) {
+        ctrlWarns.push(`${ctrl.id}: extends outside safe area`);
+      }
+      for (const prev of rects) {
+        if (!prev.r.isZone && !(r.x + r.w <= prev.r.x || prev.r.x + prev.r.w <= r.x || r.y + r.h <= prev.r.y || prev.r.y + prev.r.h <= r.y)) {
+          ctrlWarns.push(`${ctrl.id} overlaps with ${prev.id}`);
+        }
+      }
+    }
+    warnings.push(...ctrlWarns);
+    rects.push({ id: ctrl.id, r });
+
+    const el = state.ctrlNodes.get(ctrl.id);
+    if (el) {
+      el.classList.toggle("has-warn", ctrlWarns.length > 0);
+      el.classList.toggle("selected-edit", state.selectedCtrlId === ctrl.id);
+      el.style.left = Math.round(r.x * spec.scale) + "px";
+      el.style.top = Math.round(r.y * spec.scale) + "px";
+      el.style.width = Math.round(Math.max(4, r.w) * spec.scale) + "px";
+      el.style.height = Math.round(Math.max(4, r.h) * spec.scale) + "px";
+    }
+  }
+
+  document.getElementById("sim-warnings").innerHTML = warnings.length
+    ? `<div class="warn-box"><strong>Ergonomics Warnings (${warnings.length}):</strong><br/>${warnings.map(esc).join("<br/>")}</div>`
+    : `<div class="ok-box">All controls in state <code>${esc(state.selectedState)}</code> pass &gt;=${minDp} dp, overlap, and safe-area checks.</div>`;
+}
+
+function rebuildSimulatorNodes() {
+  const ctrlsData = state.data.controls;
+  if (!ctrlsData || !ctrlsData.states) return;
+  const sel = document.getElementById("sim-state");
+  const stateNames = Object.keys(ctrlsData.states);
+  if (!state.selectedState || !ctrlsData.states[state.selectedState]) {
+    state.selectedState = stateNames[0];
+  }
+  if (sel.options.length !== stateNames.length) {
+    sel.innerHTML = stateNames.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  }
+  sel.value = state.selectedState;
+
+  const frame = document.getElementById("device-frame");
+  frame.querySelectorAll(".ctrl-node").forEach((n) => n.remove());
+  state.ctrlNodes.clear();
+
+  const stDef = ctrlsData.states[state.selectedState];
+  for (const ctrl of stDef.controls || []) {
+    const spec0 = getDeviceSpec();
+    const r0 = computeControlRect(ctrl, spec0);
+    const el = document.createElement("div");
+    const isCircle = ["button", "stick", "radial"].includes(ctrl.type) && ctrl.width === undefined && ctrl.height === undefined;
+    el.className = "ctrl-node " + (r0.isZone ? "zone rect" : isCircle ? "circle" : "rect");
+    el.dataset.ctrlId = ctrl.id;
+    el.innerHTML = `<span>${esc(ctrl.label || ctrl.id)}</span><span style="font-size:9px; opacity:0.8;">${esc(ctrl.action)}</span>`;
+
+    el.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      try { el.setPointerCapture(ev.pointerId); } catch (_e) {}
+      const mode = document.getElementById("sim-mode").value;
+      if (mode === "play") {
+        el.classList.add("active-touch");
+        state.activePointers.set(ev.pointerId, `${ctrl.id} -> ${ctrl.action}`);
+        updatePointerLog();
+      } else {
+        state.selectedCtrlId = ctrl.id;
+        renderInspector(ctrl);
+        syncSimulatorLayout();
+        const curSpec = getDeviceSpec();
+        const curRect = computeControlRect(ctrl, curSpec);
+        if (!curRect.movable) return;
+
+        el.classList.add("dragging");
+        const activePointerId = ev.pointerId;
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const origX = ctrl.x ?? (ctrl.anchor === "center" ? 0 : 80);
+        const origY = ctrl.y ?? (ctrl.anchor === "center" ? 0 : 80);
+
+        const onMove = (mv) => {
+          if (mv.pointerId !== activePointerId) return;
+          const liveSpec = getDeviceSpec();
+          const dx = (mv.clientX - startX) / liveSpec.scale;
+          const dy = (mv.clientY - startY) / liveSpec.scale;
+          ctrl.x = ctrl.anchor.includes("right") ? Math.round(origX - dx) : Math.round(origX + dx);
+          ctrl.y = ctrl.anchor.includes("bottom") ? Math.round(origY - dy) : Math.round(origY + dy);
+          // In-place DOM update: preserves pointer capture & active input elements!
+          syncSimulatorLayout();
+          syncInspectorValues(ctrl);
+        };
+        const onEnd = (upEv) => {
+          if (upEv.pointerId !== activePointerId) return;
+          el.classList.remove("dragging");
+          el.removeEventListener("pointermove", onMove);
+          el.removeEventListener("pointerup", onEnd);
+          el.removeEventListener("pointercancel", onEnd);
+          el.removeEventListener("lostpointercapture", onEnd);
+        };
+        el.addEventListener("pointermove", onMove);
+        el.addEventListener("pointerup", onEnd);
+        el.addEventListener("pointercancel", onEnd);
+        el.addEventListener("lostpointercapture", onEnd);
+      }
+    });
+
+    const releasePlayTouch = (ev) => {
+      if (state.activePointers.has(ev.pointerId)) {
+        el.classList.remove("active-touch");
+        state.activePointers.delete(ev.pointerId);
+        updatePointerLog();
+      }
+    };
+    el.addEventListener("pointerup", releasePlayTouch);
+    el.addEventListener("pointercancel", releasePlayTouch);
+
+    frame.appendChild(el);
+    state.ctrlNodes.set(ctrl.id, el);
+  }
+
+  syncSimulatorLayout();
+}
+
+function updatePointerLog() {
+  const entries = [...state.activePointers.entries()].map(([id, txt]) => `Pointer #${id}: <code>${esc(txt)}</code>`);
+  document.getElementById("pointer-log").innerHTML = entries.length ? entries.join("<br/>") : "No active touches (all inputs cleanly released).";
+}
+
+function syncInspectorValues(ctrl) {
+  if (state.selectedCtrlId !== ctrl.id) return;
+  const inpX = document.getElementById("inp-x");
+  const inpY = document.getElementById("inp-y");
+  const inpW = document.getElementById("inp-w");
+  const inpH = document.getElementById("inp-h");
+  const { cw, ch } = resolveControlDimensions(ctrl);
+  if (inpX && document.activeElement !== inpX) inpX.value = ctrl.x ?? (ctrl.anchor === "center" ? 0 : 80);
+  if (inpY && document.activeElement !== inpY) inpY.value = ctrl.y ?? (ctrl.anchor === "center" ? 0 : 80);
+  if (inpW && document.activeElement !== inpW) inpW.value = cw;
+  if (inpH && document.activeElement !== inpH) inpH.value = ch;
+}
+
+function renderInspector(ctrl) {
+  const box = document.getElementById("ctrl-inspector");
+  const { cw, ch } = resolveControlDimensions(ctrl);
+  const defOffset = ctrl.anchor === "center" ? 0 : 80;
+  box.innerHTML = `
+    <div><strong>ID:</strong> <code>${esc(ctrl.id)}</code> • <strong>Type:</strong> <code>${esc(ctrl.type)}</code></div>
+    <div><strong>Action:</strong> <code>${esc(ctrl.action)}</code> • <strong>Anchor:</strong> <code>${esc(ctrl.anchor)}</code></div>
+    <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+      <label>X (dp) <input id="inp-x" type="number" value="${ctrl.x ?? defOffset}" style="width:74px;" /></label>
+      <label>Y (dp) <input id="inp-y" type="number" value="${ctrl.y ?? defOffset}" style="width:74px;" /></label>
+      <label>W (dp) <input id="inp-w" type="number" min="16" max="320" value="${cw}" style="width:74px;" /></label>
+      <label>H (dp) <input id="inp-h" type="number" min="16" max="320" value="${ch}" style="width:74px;" /></label>
+    </div>
+  `;
+  const applyDims = (newW, newH) => {
+    if (newW === newH && ctrl.width === undefined && ctrl.height === undefined) {
+      ctrl.size = newW;
+    } else {
+      ctrl.width = newW;
+      ctrl.height = newH;
+      if (newW === newH && ctrl.size !== undefined) ctrl.size = newW;
+    }
+    const el = state.ctrlNodes.get(ctrl.id);
+    if (el) {
+      const isCircle = ["button", "stick", "radial"].includes(ctrl.type) && newW === newH;
+      el.classList.toggle("circle", isCircle);
+      el.classList.toggle("rect", !isCircle);
+    }
+    syncSimulatorLayout();
+  };
+  document.getElementById("inp-x").oninput = (e) => { ctrl.x = Number(e.target.value); syncSimulatorLayout(); };
+  document.getElementById("inp-y").oninput = (e) => { ctrl.y = Number(e.target.value); syncSimulatorLayout(); };
+  document.getElementById("inp-w").oninput = (e) => {
+    const wVal = Number(e.target.value);
+    const hVal = Number(document.getElementById("inp-h").value);
+    applyDims(wVal, hVal);
+  };
+  document.getElementById("inp-h").oninput = (e) => {
+    const wVal = Number(document.getElementById("inp-w").value);
+    const hVal = Number(e.target.value);
+    applyDims(wVal, hVal);
+  };
+}
+
+document.getElementById("sim-state").onchange = (e) => {
+  state.selectedState = e.target.value;
+  state.selectedCtrlId = null;
+  state.activePointers.clear(); // Enforce anti-sticky-input rule on state transition
+  updatePointerLog();
+  rebuildSimulatorNodes();
+};
+document.getElementById("sim-device").onchange = syncSimulatorLayout;
+window.addEventListener("resize", syncSimulatorLayout);
+document.getElementById("sim-bg").onchange = (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { document.getElementById("device-frame").style.backgroundImage = `url(${reader.result})`; };
+  reader.readAsDataURL(file);
+};
+document.getElementById("btn-export-controls").onclick = () => {
+  const blob = new Blob([JSON.stringify(state.data.controls, null, 2) + "\n"], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "controls.json";
+  a.click();
+};
+
+function initTortureChecklist() {
+  const gameId = state.data.plan?.game_id || "default";
+  const commit = state.data.profile?.baseline?.repo_commit || "head";
+  const storageKey = `portify:torture:${gameId}:${commit}`;
+  const boxes = [...document.querySelectorAll("#torture-checklist input[data-torture]")];
+  const badge = document.getElementById("torture-count");
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
+  } catch (_e) {}
+
+  const refreshBadge = () => {
+    const done = boxes.filter((b) => b.checked).length;
+    if (badge) {
+      badge.textContent = `${done}/${boxes.length} Verified`;
+      badge.className = "badge " + (done === boxes.length ? "ok" : "warn");
+    }
+  };
+
+  boxes.forEach((box) => {
+    const idx = box.dataset.torture;
+    if (saved[idx]) box.checked = true;
+    box.onchange = () => {
+      saved[idx] = box.checked;
+      try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (_e) {}
+      refreshBadge();
+    };
+  });
+  refreshBadge();
+}
+
+function renderReceipts() {
+  const grid = document.getElementById("receipts-grid");
+  const receipts = state.data.receipts || [];
+  if (!receipts.length) {
+    grid.innerHTML = `<div class="card muted">No gate receipts found yet. Run <code>portify doctor</code> or <code>portify verify</code>.</div>`;
+    return;
+  }
+  grid.innerHTML = receipts.map((r) => {
+    const res = r.result || (r.passed ? "PASSED" : "FAILED");
+    const resCls = res === "PASSED" ? "ok" : res === "INCOMPLETE" ? "warn" : "err";
+    const intg = r.integrity || "VALID";
+    const intgBadge = intg === "INVALID"
+      ? `<span class="badge err">TAMPERED / INVALID</span>`
+      : intg === "STALE"
+      ? `<span class="badge warn">STALE</span>`
+      : `<span class="badge ok">DIGEST OK</span>`;
+    return `
+    <div class="card">
+      <h3>${esc(r.command)} (${esc(r.lane)}) <span><span class="badge ${resCls}">${esc(res)}</span> ${intgBadge}</span></h3>
+      <div class="muted" style="margin-bottom:6px;">
+        File: <code>${esc(r.file)}</code> • Commit: <code>${esc(r.repo_commit || "-")}</code>${r.repo_dirty ? ' <span class="badge warn">dirty</span>' : ""}<br/>
+        SHA-256: <code>${esc((r.digest_sha256 || "").slice(0, 20))}...</code>
+      </div>
+      <ul style="padding-left:18px; margin:0; font-size:12px;">
+        ${(r.checks || []).map((c) => `<li><span class="badge ${c.status === "pass" ? "ok" : c.status === "fail" ? "err" : "warn"}">${esc(c.status)}</span> <strong>${esc(c.id)}</strong>: ${esc(c.message)}</li>`).join("")}
+      </ul>
+    </div>
+  `;
+  }).join("");
+}
+
+function renderMatrixAndPatterns() {
+  const m = state.data.matrix;
+  const mGrid = document.getElementById("matrix-grid");
+  const pBadge = document.getElementById("playable-badge");
+  const signEl = document.getElementById("signoff-status");
+  if (m && m.gates && mGrid) {
+    const order = ["BOOT", "VISUAL", "INPUT", "AUDIO", "VIDEO", "LIFECYCLE", "PARITY", "SOAK"];
+    mGrid.innerHTML = order.map((g) => {
+      const e = m.gates[g] || { status: "not_run", reason: "Not yet executed" };
+      const st = e.status || "not_run";
+      const staleTag = e.stale ? ' <span class="badge warn">STALE</span>' : "";
+      const cls = e.stale ? "warn" : st === "pass" ? "ok" : st === "fail" ? "err" : st === "not_applicable" ? "accent" : "warn";
+      const label = st === "not_run" ? "NOT RUN" : st === "not_applicable" ? "N/A" : st.toUpperCase();
+      return `<div class="card" style="padding:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <strong>${esc(g)}</strong>
+          <span><span class="badge ${cls}">${esc(label)}</span>${staleTag}</span>
+        </div>
+        <div class="muted" style="font-size:11px;">${esc(e.reason || "No evidence yet")}</div>
+      </div>`;
+    }).join("");
+    if (m.playable_ok) {
+      pBadge.className = "badge ok";
+      pBadge.textContent = "PLAYABLE_OK";
+    } else {
+      pBadge.className = "badge warn";
+      pBadge.textContent = "NOT PLAYABLE YET";
+    }
+    const hs = m.human_signoff || {};
+    signEl.innerHTML = hs.approved
+      ? `<span class="badge ${hs.stale ? "warn" : "ok"}">${hs.stale ? "SIGNOFF STALE" : "HUMAN SIGNOFF APPROVED"}</span> by <strong>${esc(hs.reviewer)}</strong> (${esc(hs.date || "")}) — ${esc(hs.notes || "")}`
+      : `<span class="badge warn">HUMAN SIGNOFF PENDING</span> CLI cannot auto-grant <code>PLAYABLE_OK</code>. Run <code>portify matrix --signoff --reviewer "Name"</code> after real playtesting.`;
+  }
+
+  const pats = state.data.matched_patterns || [];
+  const pCard = document.getElementById("patterns-card");
+  const pList = document.getElementById("patterns-list");
+  if (pats.length && pCard && pList) {
+    pCard.style.display = "block";
+    pList.innerHTML = pats.map((p) => `
+      <div style="margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--border);">
+        <strong>${esc(p.title)}</strong> <code>${esc(p.id)}</code>
+        <div class="muted" style="font-size:12px;"><strong>Symptom:</strong> ${esc(p.symptom)}</div>
+        <div class="muted" style="font-size:12px;"><strong>Guidance:</strong> ${esc(p.fix_guidance)}</div>
+      </div>
+    `).join("");
+  }
+  const lsGrid = document.getElementById("loc-stream-grid");
+  const stream = state.data.plan?.streaming;
+  const loc = state.data.localization;
+  if ((stream || loc) && lsGrid) {
+    lsGrid.style.display = "grid";
+    document.getElementById("stream-details").innerHTML = stream
+      ? `<div><strong>Applicability:</strong> <code>${esc(stream.applicability || "custom_renderer")}</code></div>
+         <div><strong>Texture Budget:</strong> ${esc(stream.texture_budget_mb ?? "-")} MB • <strong>Upload/Frame:</strong> ${esc(stream.upload_budget_kb_per_frame ?? "-")} KB</div>
+         <div><strong>Audio Ring:</strong> ${esc(stream.audio_ring_ms ?? "-")} ms • <strong>Video:</strong> <code>${esc(stream.video?.strategy || "-")}</code></div>`
+      : `No <code>streaming</code> section declared in <code>port-plan.json</code>.`;
+    document.getElementById("loc-details").innerHTML = loc
+      ? `<div><strong>Route:</strong> <code>${esc(loc.source_lang)} -&gt; ${esc(loc.target_lang)}</code> (${esc(loc.total_entries)} entries)</div>
+         <div><strong>Pass 3 Mode:</strong> <code>${esc(loc.pass3_mode)}</code></div>
+         <div><strong>Human Signoff:</strong> ${loc.human_signoff?.approved ? '<span class="badge ok">APPROVED</span>' : '<span class="badge warn">PENDING</span>'}</div>`
+      : `No <code>localization.json</code> configured (run <code>portify loc init</code>).`;
+  }
+}
+
+renderHeader();
+renderPaths();
+renderProfile();
+rebuildSimulatorNodes();
+initTortureChecklist();
+renderMatrixAndPatterns();
+renderReceipts();
+</script>
+</body>
+</html>

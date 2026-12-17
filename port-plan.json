@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0",
+  "game_id": "sb3utage-linux",
+  "game_title": "Sengoku Basara 3 Utage",
+  "source_platform": "wii",
+  "target_platform": "linux-x64",
+  "selected_path": "static-recomp",
+  "alternative_paths": [
+    {
+      "path": "decomp-reimpl",
+      "feasibility": "experimental",
+      "effort": "medium",
+      "summary": "Alternative decomp-reimpl pathway (audit required before switching).",
+      "blockers": [],
+      "steps": []
+    },
+    {
+      "path": "engine-runtime-swap",
+      "feasibility": "experimental",
+      "effort": "medium",
+      "summary": "Alternative engine-runtime-swap pathway (audit required before switching).",
+      "blockers": [],
+      "steps": []
+    },
+    {
+      "path": "engine-rebuild",
+      "feasibility": "experimental",
+      "effort": "medium",
+      "summary": "Alternative engine-rebuild pathway (audit required before switching).",
+      "blockers": [],
+      "steps": []
+    },
+    {
+      "path": "embedded-emulator",
+      "feasibility": "viable",
+      "effort": "medium",
+      "summary": "Alternative embedded-emulator pathway (audit required before switching).",
+      "blockers": [],
+      "steps": []
+    },
+    {
+      "path": "pivot-delta",
+      "feasibility": "experimental",
+      "effort": "medium",
+      "summary": "Alternative pivot-delta pathway (audit required before switching).",
+      "blockers": [],
+      "steps": []
+    }
+  ],
+  "packaging": {
+    "mode": "decoupled-shell",
+    "distribution": "pc-portable",
+    "package_name": "id.portify.sb3utagelinux",
+    "app_name": "Sengoku Basara 3 Utage",
+    "icon_source": "runtime/assets/icon/basara.ico",
+    "shell_dir": ".",
+    "page_size_16kb": false,
+    "offline_by_design": true,
+    "cooker_location": "pc-companion-pack"
+  },
+  "graphics": {
+    "backend": "vulkan",
+    "texture_target": "bcn",
+    "shader_pipeline": "source -> glslang/DXC -> SPIR-V -> Vulkan",
+    "pipeline_cache": true
+  },
+  "pal_vfs": {
+    "pal_base": "sdl3",
+    "case_insensitive_vfs": true,
+    "atomic_saves": true,
+    "thermal_scaling": false
+  },
+  "milestones": [
+    {
+      "id": "M0",
+      "title": "Doctor & PC Baseline Build",
+      "gate": "portify doctor feasible + PC build passes",
+      "status": "pending"
+    },
+    {
+      "id": "M1",
+      "title": "PAL & VFS Boot",
+      "gate": "Main menu boots on target platform",
+      "status": "pending"
+    },
+    {
+      "id": "M2",
+      "title": "Renderer & Shaders",
+      "gate": "One level renders cleanly across target GPUs",
+      "status": "pending"
+    },
+    {
+      "id": "M3",
+      "title": "Lifecycle, Saves & Cooker",
+      "gate": "8-point torture tests + reproducible import SHA-256",
+      "status": "pending"
+    },
+    {
+      "id": "M4",
+      "title": "Verified Controls & Pivot",
+      "gate": "Game completable via controls + port-profile.json extracted",
+      "status": "pending"
+    }
+  ]
+}

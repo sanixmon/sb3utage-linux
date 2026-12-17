@@ -21,9 +21,18 @@
 #include "memory.h"
 #include "system_stats.h"
 #include "guest_profiler.h"
+#include "cheats.h"
+#include "cheats_extra.h"
+#include "gecko.h"
+#include "virtual_remote.h"
+#include <aurora/aurora.h>
+#include <aurora/gfx.h>
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
@@ -66,6 +75,15 @@ extern "C" void PAD_HLE_SetRumbleEnabled(bool enabled);
 #include <aurora/gfx.h>
 
 extern "C" int g_gxFrameCount;
+bool SaveState_Request(int op, int slot);
+std::string SaveState_TakeResult();
+bool SaveState_SlotExists(int slot);
+void UtageSetTopCamera(int level);
+void UtageSetTopCameraView(int pitch, int distance);
+extern "C" void UtageSetGameSpeed(int percent);
+extern "C" bool UtageLockOnToggle();
+void BasaraFrameskip_SetMode(int mode);
+void BasaraRenderSkip_Set(int skip);
 
 // Defined in runtime/src/hle/audio/ax_mix.cpp. That header is private to the HLE
 // directory and is not on this target's include path.
@@ -1195,6 +1213,505 @@ void DrawLanPlaySettings() {
     }
 }
 
+// --- SB3Utage Linux/PC extended features (ported from upstream Android JNI controls) ---
+struct UtageMenuState {
+    // Save States
+    int activeSlot = 1;
+    std::string stateStatus;
+
+    // Camera & Speed
+    int topCamPreset = 0;  // 0=Off, 1=Low, 2=Medium, 3=High, 4=Custom
+    int topCamPitch = 52;
+    int topCamDistance = 1200;
+    bool lockOn = false;
+    int gameSpeed = 100;
+    int fpsLimitMode = 0;  // 0=60, 50, 45, 40, 2=30, 20, 15, 1=Auto
+    int renderSkip = 0;
+
+    // Screen Colors & Visuals
+    int brightness = 50;
+    int contrast = 50;
+    int saturation = 50;
+    int gamma = 50;
+    bool fxaa = false;
+    bool disableFog = false;
+    bool reduceEffects = false;
+
+    // Core Cheats
+    bool cheatsSynced = false;
+    int moneyMode = Cheats::kMoneyOff;
+    int moneyAmount = 9999999;
+    uint32_t moneyOnceSeq = 0;
+    bool infiniteHp = false;
+    bool infiniteBasara = false;
+    bool infiniteBoost = false;
+    bool unlockAll = false;
+
+    // UI Scale for F10 menu
+    float uiFontScale = 1.15f;
+
+    // Extra Cheats (CheatsExtra::kCount)
+    std::array<int32_t, CheatsExtra::kCount> extra{};
+
+    // Gecko Codes
+    bool geckoEnabled = false;
+    std::string geckoIniPath;
+    std::string geckoStatus;
+
+    // Classic Controller Gamepad Mapping ([input] gamepad_map)
+    bool gamepadMapLoaded = false;
+    std::array<std::string, 15> gamepadSources{};
+};
+
+struct ClassicButtonMeta {
+    const char* key;
+    const char* label;
+    const char* psDefault;
+    const char* dolphinDefault;
+};
+
+constexpr std::array<ClassicButtonMeta, 15> kClassicButtons = {{
+    {"a", "A (Circle / BASARA)", "b", "b"},
+    {"b", "B (Cross / JUMP)", "a", "a"},
+    {"x", "X (Triangle / SKILL 1)", "y", "y"},
+    {"y", "Y (Square / ATTACK)", "x", "x"},
+    {"l", "L (L1 / GUARD)", "leftshoulder", "lefttrigger"},
+    {"r", "R (R1 / SKILL 3)", "rightshoulder", "righttrigger"},
+    {"zl", "ZL (L2 / BOOST & DRIVE)", "lefttrigger", "leftshoulder"},
+    {"zr", "ZR (R2 / OUGI)", "righttrigger", "rightshoulder"},
+    {"plus", "+ (START / OPTIONS)", "start", "start"},
+    {"minus", "- (SELECT / SHARE)", "back", "back"},
+    {"home", "HOME (PS / GUIDE)", "guide", "guide"},
+    {"up", "D-Pad Up", "dpup", "dpup"},
+    {"down", "D-Pad Down", "dpdown", "dpdown"},
+    {"left", "D-Pad Left", "dpleft", "dpleft"},
+    {"right", "D-Pad Right", "dpright", "dpright"},
+}};
+
+struct SdlSourceOption {
+    const char* id;
+    const char* label;
+};
+
+constexpr std::array<SdlSourceOption, 18> kSdlSourceOptions = {{
+    {"", "(Unbound)"},
+    {"a", "Cross / A (South)"},
+    {"b", "Circle / B (East)"},
+    {"x", "Square / X (West)"},
+    {"y", "Triangle / Y (North)"},
+    {"leftshoulder", "L1 / LB"},
+    {"rightshoulder", "R1 / RB"},
+    {"lefttrigger", "L2 / LT"},
+    {"righttrigger", "R2 / RT"},
+    {"leftstick", "L3 / Left Stick Click"},
+    {"rightstick", "R3 / Right Stick Click"},
+    {"start", "Options / Start"},
+    {"back", "Share / Back"},
+    {"guide", "PS / Guide"},
+    {"dpup", "D-Pad Up"},
+    {"dpdown", "D-Pad Down"},
+    {"dpleft", "D-Pad Left"},
+    {"dpright", "D-Pad Right"},
+}};
+
+UtageMenuState g_utage{};
+
+void LoadClassicGamepadMap() {
+    if (g_utage.gamepadMapLoaded) return;
+    g_utage.gamepadMapLoaded = true;
+    const std::string cur = RuntimeConfigFile::GamepadMap();
+    for (size_t i = 0; i < kClassicButtons.size(); ++i) {
+        g_utage.gamepadSources[i] = cur.empty() ? kClassicButtons[i].psDefault : "";
+    }
+    if (cur.empty()) return;
+    size_t start = 0;
+    while (start < cur.size()) {
+        size_t end = cur.find(',', start);
+        if (end == std::string::npos) end = cur.size();
+        const std::string entry = cur.substr(start, end - start);
+        start = end + 1;
+        const size_t eq = entry.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string k = entry.substr(0, eq);
+        const std::string v = entry.substr(eq + 1);
+        for (size_t i = 0; i < kClassicButtons.size(); ++i) {
+            if (k == kClassicButtons[i].key) {
+                g_utage.gamepadSources[i] = v;
+                break;
+            }
+        }
+    }
+}
+
+void SaveAndApplyClassicGamepadMap() {
+    std::string out;
+    for (size_t i = 0; i < kClassicButtons.size(); ++i) {
+        if (g_utage.gamepadSources[i].empty()) continue;
+        if (!out.empty()) out += ',';
+        out += kClassicButtons[i].key;
+        out += '=';
+        out += g_utage.gamepadSources[i];
+    }
+    VirtualRemote::SetGamepadMap(out.c_str());
+    RuntimeConfigFile::WriteSetting("input", "gamepad_map", RuntimeConfigFile::FormatString(out));
+}
+
+void PollSaveStateStatus() {
+    const std::string msg = SaveState_TakeResult();
+    if (!msg.empty()) {
+        g_utage.stateStatus = msg;
+        RT_LOGF(RT_TAG_OS, "savestate: %s\n", msg.c_str());
+    }
+}
+
+void TriggerQuickSaveState() {
+    if (SaveState_Request(1, g_utage.activeSlot)) {
+        g_utage.stateStatus = "Saving slot " + std::to_string(g_utage.activeSlot) + "...";
+    } else {
+        g_utage.stateStatus = "Save state busy";
+    }
+}
+
+void TriggerQuickLoadState() {
+    if (SaveState_Request(2, g_utage.activeSlot)) {
+        g_utage.stateStatus = "Loading slot " + std::to_string(g_utage.activeSlot) + "...";
+    } else {
+        g_utage.stateStatus = "Save state busy";
+    }
+}
+
+void ToggleUtageLockOn() {
+    g_utage.lockOn = UtageLockOnToggle();
+    RT_LOGF(RT_TAG_OS, "utage: lock-on %s (F6)\n", g_utage.lockOn ? "ON" : "OFF");
+}
+
+void PushCoreCheats() {
+    Cheats::SetFromLauncher(
+        g_utage.moneyMode,
+        static_cast<uint32_t>(std::clamp(g_utage.moneyAmount, 0, static_cast<int>(Cheats::kMaxMoney))),
+        g_utage.moneyOnceSeq,
+        g_utage.infiniteHp,
+        g_utage.infiniteBasara,
+        g_utage.unlockAll,
+        g_utage.infiniteBoost);
+}
+
+void PushExtraCheats() {
+    CheatsExtra::Set(g_utage.extra.data(), g_utage.extra.size());
+}
+
+void PushColorAdjust() {
+    aurora_set_color_adjust(g_utage.brightness, g_utage.contrast, g_utage.saturation, g_utage.gamma, g_utage.fxaa);
+}
+
+void ReloadGeckoCodes() {
+    const std::filesystem::path dir = RuntimeConfigFile::ApplicationDataDirectory() / "Gecko";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::filesystem::path iniPath = dir / "S3HJ08.ini";
+    g_utage.geckoIniPath = RuntimeConfigFile::PathToUtf8(iniPath);
+    if (!std::filesystem::exists(iniPath, ec)) {
+        std::ofstream ofs(iniPath);
+        ofs << "# SB3Utage (S3HJ08) Gecko Codes (Dolphin INI format)\n"
+            << "# Note: Only data-writing codes run here; ASM/C2 codes cannot run in static recomp.\n\n"
+            << "[Gecko]\n\n"
+            << "[Gecko_Enabled]\n";
+    }
+    std::ifstream ifs(iniPath);
+    std::ostringstream ss;
+    ss << ifs.rdbuf();
+    g_utage.geckoStatus = Gecko::SetCodes(g_utage.geckoEnabled, ss.str());
+}
+
+void EnsureCheatsInitialized() {
+    if (g_utage.cheatsSynced) return;
+    g_utage.cheatsSynced = true;
+    // Initialize CheatsExtra once at 0 so g_levelsDone / g_weaponsDone transition from -1 -> 0
+    // before the player clicks "Max All Levels" or "Max All Weapons".
+    CheatsExtra::Set(g_utage.extra.data(), g_utage.extra.size());
+}
+
+void DrawUtageFeaturesMenu() {
+    EnsureCheatsInitialized();
+    PollSaveStateStatus();
+    ImGui::GetIO().FontGlobalScale = g_utage.uiFontScale;
+
+    if (ImGui::BeginMenu("Gamepad (Classic Controller)")) {
+        LoadClassicGamepadMap();
+        ImGui::TextDisabled("Direct Classic Controller mapping (no L1/L2 conflict)");
+        if (ImGui::SmallButton("PS3/PS4 Basara Style (L1=Guard, L2=Drive)")) {
+            for (size_t i = 0; i < kClassicButtons.size(); ++i) {
+                g_utage.gamepadSources[i] = kClassicButtons[i].psDefault;
+            }
+            SaveAndApplyClassicGamepadMap();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Dolphin Classic (L2=Guard, L1=Drive)")) {
+            for (size_t i = 0; i < kClassicButtons.size(); ++i) {
+                g_utage.gamepadSources[i] = kClassicButtons[i].dolphinDefault;
+            }
+            SaveAndApplyClassicGamepadMap();
+        }
+        ImGui::Separator();
+        for (size_t i = 0; i < kClassicButtons.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            const char* curLabel = g_utage.gamepadSources[i].empty() ? "(Unbound)" : g_utage.gamepadSources[i].c_str();
+            for (const auto& opt : kSdlSourceOptions) {
+                if (g_utage.gamepadSources[i] == opt.id) {
+                    curLabel = opt.label;
+                    break;
+                }
+            }
+            ImGui::SetNextItemWidth(190.0f);
+            if (ImGui::BeginCombo(kClassicButtons[i].label, curLabel)) {
+                for (const auto& opt : kSdlSourceOptions) {
+                    const bool sel = (g_utage.gamepadSources[i] == opt.id);
+                    if (ImGui::Selectable(opt.label, sel)) {
+                        g_utage.gamepadSources[i] = opt.id;
+                        SaveAndApplyClassicGamepadMap();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Save States (5 Slots)")) {
+        ImGui::TextDisabled("Hotkeys: F5 Quick Save | F9 Quick Load (active slot)");
+        ImGui::Separator();
+        for (int slot = 1; slot <= 5; ++slot) {
+            ImGui::PushID(slot);
+            const bool exists = SaveState_SlotExists(slot);
+            const bool isActive = (g_utage.activeSlot == slot);
+            if (ImGui::RadioButton("##active", isActive)) {
+                g_utage.activeSlot = slot;
+            }
+            ImGui::SameLine();
+            ImGui::Text("Slot %d [%s]", slot, exists ? "Saved" : "Empty");
+            ImGui::SameLine(160.0f);
+            if (ImGui::SmallButton("Save")) {
+                g_utage.activeSlot = slot;
+                TriggerQuickSaveState();
+            }
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!exists);
+            if (ImGui::SmallButton("Load")) {
+                g_utage.activeSlot = slot;
+                TriggerQuickLoadState();
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+        if (!g_utage.stateStatus.empty()) {
+            ImGui::Separator();
+            ImGui::TextWrapped("Status: %s", g_utage.stateStatus.c_str());
+        }
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Camera & Speed")) {
+        ImGui::SeparatorText("Battle Camera");
+        float camDist = Cheats::CameraDistance();
+        if (ImGui::SliderFloat("Camera Distance (F7/F8)", &camDist, 1.0f, 2.0f, "%.2fx")) {
+            Cheats::SetCameraDistance(camDist);
+        }
+        if (ImGui::Checkbox("Target Lock-On (F6)", &g_utage.lockOn)) {
+            g_utage.lockOn = UtageLockOnToggle();
+        }
+
+        ImGui::SeparatorText("Top-Down Camera (Kamera Atas)");
+        static constexpr const char* kTopCamNames[] = {"Off", "Low", "Medium", "High", "Custom"};
+        if (ImGui::Combo("Preset##topcam", &g_utage.topCamPreset, kTopCamNames, 5)) {
+            if (g_utage.topCamPreset <= 3) {
+                UtageSetTopCamera(g_utage.topCamPreset);
+            } else {
+                UtageSetTopCameraView(g_utage.topCamPitch, g_utage.topCamDistance);
+            }
+        }
+        if (g_utage.topCamPreset == 4) {
+            bool changed = false;
+            changed |= ImGui::SliderInt("Pitch (deg)", &g_utage.topCamPitch, 15, 85);
+            changed |= ImGui::SliderInt("Distance", &g_utage.topCamDistance, 400, 2600);
+            if (changed) {
+                UtageSetTopCameraView(g_utage.topCamPitch, g_utage.topCamDistance);
+            }
+        }
+
+        ImGui::SeparatorText("Speed & Frame Pacing");
+        if (ImGui::SliderInt("Game Speed", &g_utage.gameSpeed, 100, 200, "%d%%")) {
+            UtageSetGameSpeed(g_utage.gameSpeed);
+        }
+        struct FpsOption { const char* label; int mode; };
+        static constexpr FpsOption kFpsOptions[] = {
+            {"60 FPS (Off)", 0}, {"50 FPS", 50}, {"45 FPS", 45}, {"40 FPS", 40},
+            {"30 FPS Lock", 2}, {"20 FPS", 20}, {"15 FPS", 15}, {"Auto", 1},
+        };
+        const char* curFps = "60 FPS (Off)";
+        for (const auto& o : kFpsOptions) {
+            if (o.mode == g_utage.fpsLimitMode) { curFps = o.label; break; }
+        }
+        if (ImGui::BeginCombo("FPS Limit", curFps)) {
+            for (const auto& o : kFpsOptions) {
+                if (ImGui::Selectable(o.label, o.mode == g_utage.fpsLimitMode)) {
+                    g_utage.fpsLimitMode = o.mode;
+                    BasaraFrameskip_SetMode(o.mode);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::SliderInt("Render Frameskip", &g_utage.renderSkip, 0, 4)) {
+            BasaraRenderSkip_Set(g_utage.renderSkip);
+        }
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Screen Colors & Visuals")) {
+        ImGui::SeparatorText("Color Presets");
+        if (ImGui::SmallButton("Default")) {
+            g_utage.brightness = 50; g_utage.contrast = 50; g_utage.saturation = 50; g_utage.gamma = 50;
+            PushColorAdjust();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Vivid")) {
+            g_utage.brightness = 52; g_utage.contrast = 58; g_utage.saturation = 66; g_utage.gamma = 48;
+            PushColorAdjust();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Warm")) {
+            g_utage.brightness = 53; g_utage.contrast = 54; g_utage.saturation = 58; g_utage.gamma = 52;
+            PushColorAdjust();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("High Contrast")) {
+            g_utage.brightness = 48; g_utage.contrast = 68; g_utage.saturation = 56; g_utage.gamma = 46;
+            PushColorAdjust();
+        }
+
+        bool colorChanged = false;
+        colorChanged |= ImGui::SliderInt("Brightness", &g_utage.brightness, 0, 100);
+        colorChanged |= ImGui::SliderInt("Contrast", &g_utage.contrast, 0, 100);
+        colorChanged |= ImGui::SliderInt("Saturation", &g_utage.saturation, 0, 100);
+        colorChanged |= ImGui::SliderInt("Gamma", &g_utage.gamma, 0, 100);
+        colorChanged |= ImGui::Checkbox("Smooth Edges (FXAA)", &g_utage.fxaa);
+        if (colorChanged) PushColorAdjust();
+
+        ImGui::SeparatorText("Performance & Upscaler");
+        int fsr = aurora_get_fsr();
+        static constexpr const char* kFsrNames[] = {"Off", "FSR Light", "FSR Full", "SGSR"};
+        if (ImGui::Combo("Upscaler", &fsr, kFsrNames, 4)) {
+            aurora_set_fsr(fsr);
+            RuntimeConfigFile::SetFsr(aurora_get_fsr());
+        }
+        if (ImGui::Checkbox("Disable Fog", &g_utage.disableFog)) {
+            aurora_set_disable_fog(g_utage.disableFog);
+        }
+        if (ImGui::Checkbox("Reduce Battle Effects", &g_utage.reduceEffects)) {
+            aurora_set_reduce_effects(g_utage.reduceEffects);
+        }
+        ImGui::SeparatorText("F10 Menu Size");
+        if (ImGui::SliderFloat("UI Scale", &g_utage.uiFontScale, 0.85f, 1.60f, "%.2fx")) {
+            ImGui::GetIO().FontGlobalScale = g_utage.uiFontScale;
+        }
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Cheats & More Cheats")) {
+        const bool allowed = Cheats::Available();
+        if (!allowed) {
+            ImGui::TextDisabled("Disabled during LAN Play.");
+        }
+        ImGui::BeginDisabled(!allowed);
+
+        ImGui::SeparatorText("Core Cheats");
+        bool coreChanged = false;
+        coreChanged |= ImGui::Checkbox("Infinite HP (P1)", &g_utage.infiniteHp);
+        coreChanged |= ImGui::Checkbox("Infinite Basara Gauge", &g_utage.infiniteBasara);
+        coreChanged |= ImGui::Checkbox("Infinite Sengoku Boost", &g_utage.infiniteBoost);
+        coreChanged |= ImGui::Checkbox("Unlock All Generals/Costumes/Gallery", &g_utage.unlockAll);
+        static constexpr const char* kMoneyModes[] = {"Off", "Infinite", "Set Once"};
+        coreChanged |= ImGui::Combo("Money (Zeny/Koban)", &g_utage.moneyMode, kMoneyModes, 3);
+        if (g_utage.moneyMode != Cheats::kMoneyOff) {
+            coreChanged |= ImGui::InputInt("Amount", &g_utage.moneyAmount, 100000, 1000000);
+            if (g_utage.moneyMode == Cheats::kMoneyOnce && ImGui::Button("Apply Money Once")) {
+                ++g_utage.moneyOnceSeq;
+                coreChanged = true;
+            }
+        }
+        if (coreChanged) PushCoreCheats();
+
+        ImGui::SeparatorText("More Cheats");
+        bool extraChanged = false;
+        auto extraToggle = [&](const char* label, CheatsExtra::Index idx) {
+            bool b = g_utage.extra[idx] != 0;
+            if (ImGui::Checkbox(label, &b)) {
+                g_utage.extra[idx] = b ? 1 : 0;
+                extraChanged = true;
+            }
+        };
+        extraToggle("Infinite HP (Player 2)", CheatsExtra::kHpPlayer2);
+        extraToggle("Koban MAX (99,999)", CheatsExtra::kKobanMax);
+        extraToggle("Combo MAX (99,999)", CheatsExtra::kComboMax);
+        extraToggle("Kills MAX (9,999)", CheatsExtra::kKillsMax);
+        static constexpr const char* kKokuModes[] = {"Off", "x2", "x5", "x10", "MAX"};
+        int koku = g_utage.extra[CheatsExtra::kKokudaka];
+        if (ImGui::Combo("Kokudaka Multiplier", &koku, kKokuModes, 5)) {
+            g_utage.extra[CheatsExtra::kKokudaka] = koku;
+            extraChanged = true;
+        }
+        extraToggle("Boost / Drive Never Ends", CheatsExtra::kBoostNeverEnds);
+        extraToggle("Boost / Drive Gauge Kept", CheatsExtra::kGaugeKept);
+        extraToggle("Drive Stocks MAX", CheatsExtra::kDriveStocksMax);
+        extraToggle("Attack 9999", CheatsExtra::kAttackMax);
+        extraToggle("Defense 9999", CheatsExtra::kDefenseMax);
+        extraToggle("High Jump", CheatsExtra::kHighJump);
+        extraToggle("Fast Dash", CheatsExtra::kFastDash);
+        extraToggle("Big Characters", CheatsExtra::kBigCharacters);
+        extraToggle("99 Hatena Boxes", CheatsExtra::kHatena99);
+        extraToggle("999 Lottery Draws", CheatsExtra::kLottery999);
+
+        ImGui::Separator();
+        if (ImGui::Button("Apply: Max All Levels (Lv200)")) {
+            ++g_utage.extra[CheatsExtra::kMaxLevelsSeq];
+            extraChanged = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Apply: Max All Weapons")) {
+            ++g_utage.extra[CheatsExtra::kMaxWeaponsSeq];
+            extraChanged = true;
+        }
+        if (extraChanged) PushExtraCheats();
+        ImGui::EndDisabled();
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Gecko Codes")) {
+        const bool allowed = Cheats::Available();
+        ImGui::BeginDisabled(!allowed);
+        if (ImGui::Checkbox("Enable Gecko Codes", &g_utage.geckoEnabled)) {
+            ReloadGeckoCodes();
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reload S3HJ08.ini")) {
+            ReloadGeckoCodes();
+        }
+        if (g_utage.geckoIniPath.empty()) {
+            const auto p = RuntimeConfigFile::ApplicationDataDirectory() / "Gecko" / "S3HJ08.ini";
+            g_utage.geckoIniPath = RuntimeConfigFile::PathToUtf8(p);
+        }
+        ImGui::TextDisabled("File: %s", g_utage.geckoIniPath.c_str());
+        const std::string live = Gecko::States();
+        const std::string& shown = live.empty() ? g_utage.geckoStatus : live;
+        if (!shown.empty()) {
+            ImGui::Separator();
+            ImGui::TextWrapped("%s", shown.c_str());
+        }
+        ImGui::EndDisabled();
+        ImGui::EndMenu();
+    }
+}
+
 void DrawGraphicsSettings() {
     g_displayMode = static_cast<int>(aurora_get_display_mode());
     // NSMBW: the aspect (original 4:3, 16:9, fill) lives in the Aspect menu (DisplaySettings).
@@ -2072,6 +2589,7 @@ void DrawTopBar() {
         }
     }
     ImGui::End();
+    ImGui::GetIO().FontGlobalScale = g_utage.uiFontScale;
     if (!ImGui::BeginMainMenuBar()) return;
 
     ImGui::TextUnformatted("SB3:Utage");
@@ -2122,6 +2640,11 @@ void DrawTopBar() {
 
     if (ImGui::BeginMenu("Graphics")) {
         DrawGraphicsSettings();
+        ImGui::EndMenu();
+    }
+
+    if (ImGui::BeginMenu("Utage")) {
+        DrawUtageFeaturesMenu();
         ImGui::EndMenu();
     }
 
@@ -2280,6 +2803,16 @@ void HandleEvents(const AuroraEvent* events) noexcept {
             aurora_set_display_mode(mode);
             g_displayMode = static_cast<int>(aurora_get_display_mode());
             RuntimeConfigFile::SetDisplayMode(std::string(kDisplayModeConfigNames[static_cast<size_t>(g_displayMode)]));
+        }
+        // F5 / F9: Quick Save / Quick Load active Save State slot; F6: Lock-On toggle.
+        if (!g_rebind.active && IsToggleKey(ev->sdl, SDL_SCANCODE_F5)) {
+            TriggerQuickSaveState();
+        }
+        if (!g_rebind.active && IsToggleKey(ev->sdl, SDL_SCANCODE_F9)) {
+            TriggerQuickLoadState();
+        }
+        if (!g_rebind.active && IsToggleKey(ev->sdl, SDL_SCANCODE_F6)) {
+            ToggleUtageLockOn();
         }
         // F7 / F8: the battle camera closer / farther (cheats.cpp, steps of Android's Camera Distance).
         if (!g_rebind.active && (IsToggleKey(ev->sdl, SDL_SCANCODE_F7) || IsToggleKey(ev->sdl, SDL_SCANCODE_F8))) {

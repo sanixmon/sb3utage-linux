@@ -23,6 +23,8 @@
 # Recompiled game code and everything the build makes
 /generated/
 /build/
+/tools/build/
+*.sb3umod
 /app/build/
 /.gradle/
 /local.properties

@@ -44,16 +44,30 @@ void remove_legacy_ini_file(const char* basePath) noexcept {
   std::filesystem::remove(fs_path_from_string(basePath) / "imgui.ini", ec);
 }
 
-// The runtime's performance overlay fonts (settings_overlay.cpp finds them by name): Roboto Medium from
-// the app's assets (SDL reads the APK there), baked large so the overlay draws it scaled down and sharp.
-// The default font stays first, so every other window is unchanged. Without the file nothing is added.
+static void* load_ui_font_bytes(size_t* outSize) noexcept {
+  static constexpr const char* kCandidates[] = {
+      "fonts/Roboto-Medium.ttf",
+      "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+      "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+      "/usr/share/fonts/TTF/DejaVuSans.ttf",
+  };
+  for (const char* path : kCandidates) {
+    size_t sz = 0;
+    if (void* data = ImFileLoadToMemory(path, "rb", &sz); data != nullptr && sz > 0) {
+      *outSize = sz;
+      return data;
+    }
+  }
+  *outSize = 0;
+  return nullptr;
+}
+
 static void add_overlay_fonts(ImGuiIO& io) noexcept {
-  io.Fonts->AddFontDefault();
   static const ImWchar kDigits[] = {0x0020, 0x0020, 0x002D, 0x002D, 0x0030, 0x0039, 0x0046, 0x0046,
                                     0x0050, 0x0050, 0x0053, 0x0053, 0};
   const auto add = [&io](const char* name, float pixels, const ImWchar* ranges) {
     size_t size = 0;
-    void* data = ImFileLoadToMemory("fonts/Roboto-Medium.ttf", "rb", &size);
+    void* data = load_ui_font_bytes(&size);
     if (data == nullptr || size == 0) {
       if (data != nullptr) IM_FREE(data);
       return false;
@@ -61,10 +75,19 @@ static void add_overlay_fonts(ImGuiIO& io) noexcept {
     ImFontConfig config;
     config.FontDataOwnedByAtlas = true;
     config.OversampleH = 2;
-    config.OversampleV = 1;
+    config.OversampleV = 2;
+    config.PixelSnapH = true;
     ImFormatString(config.Name, IM_ARRAYSIZE(config.Name), "%s", name);
     return io.Fonts->AddFontFromMemoryTTF(data, static_cast<int>(size), pixels, &config, ranges) != nullptr;
   };
+#if !defined(__ANDROID__)
+  // Desktop Linux/PC: use a crisp, readable sans-serif TTF at 21px as the primary UI font.
+  if (!add("BasaraUI", 21.0f, io.Fonts->GetGlyphRangesDefault())) {
+    io.Fonts->AddFontDefault();
+  }
+#else
+  io.Fonts->AddFontDefault();
+#endif
   if (add("BasaraOverlay", 40.0f, io.Fonts->GetGlyphRangesDefault())) {
     add("BasaraOverlayDigits", 96.0f, kDigits);
   }
@@ -82,6 +105,19 @@ void create_context() noexcept {
   io.LogFilename = g_imguiLog.c_str();
   ImGui::LoadIniSettingsFromMemory("", 0);
   io.WantSaveIniSettings = false;
+#if !defined(__ANDROID__)
+  ImGuiStyle& style = ImGui::GetStyle();
+  style.WindowPadding = ImVec2(14.0f, 12.0f);
+  style.FramePadding = ImVec2(10.0f, 6.0f);
+  style.ItemSpacing = ImVec2(10.0f, 8.0f);
+  style.ItemInnerSpacing = ImVec2(8.0f, 6.0f);
+  style.GrabMinSize = 16.0f;
+  style.ScrollbarSize = 18.0f;
+  style.WindowRounding = 8.0f;
+  style.FrameRounding = 5.0f;
+  style.PopupRounding = 6.0f;
+  style.GrabRounding = 4.0f;
+#endif
   add_overlay_fonts(io);
 }
 

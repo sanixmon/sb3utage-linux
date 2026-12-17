@@ -1,0 +1,121 @@
+{
+  "schema_version": "1.0",
+  "portify_version": "2.2.0",
+  "repo_commit": "bb991ae",
+  "repo_dirty": true,
+  "command": "doctor",
+  "lane": "static",
+  "timestamp": "2026-12-17T13:43:14.180Z",
+  "feasibility": "conditional",
+  "result": "PASSED",
+  "passed": true,
+  "required_checks": [
+    "schema.port-plan",
+    "schema.port-profile",
+    "schema.controls",
+    "doctor.vfs-case-collisions"
+  ],
+  "feasibility_scores": {
+    "recommended_path": "decomp-reimpl",
+    "ranked_paths": [
+      {
+        "path": "decomp-reimpl",
+        "score": 88,
+        "tier": "recommended"
+      },
+      {
+        "path": "embedded-emulator",
+        "score": 85,
+        "tier": "recommended"
+      },
+      {
+        "path": "engine-rebuild",
+        "score": 78,
+        "tier": "recommended"
+      },
+      {
+        "path": "pivot-delta",
+        "score": 75,
+        "tier": "recommended"
+      },
+      {
+        "path": "static-recomp",
+        "score": 45,
+        "tier": "viable"
+      },
+      {
+        "path": "engine-runtime-swap",
+        "score": 5,
+        "tier": "blocked"
+      }
+    ],
+    "abi_bridge_advisory": null
+  },
+  "matched_patterns": [],
+  "checks": [
+    {
+      "id": "schema.port-plan",
+      "status": "pass",
+      "message": "port-plan.json valid (JSON Schema + cross-field target rules)"
+    },
+    {
+      "id": "schema.port-profile",
+      "status": "pass",
+      "message": "port-profile.json valid (JSON Schema + game_id match)"
+    },
+    {
+      "id": "schema.controls",
+      "status": "pass",
+      "message": "controls.json valid (JSON Schema, all targets >= 48dp, all actions declared)"
+    },
+    {
+      "id": "controls.hook-verification",
+      "status": "warn",
+      "message": "2 state(s) not yet runtime-hook verified (gameplay, menu); use manual layout switcher until portify trace --approve passes"
+    },
+    {
+      "id": "schema.recipegame",
+      "status": "pass",
+      "message": "recipegame.json valid"
+    },
+    {
+      "id": "doctor.code-origin",
+      "status": "pass",
+      "message": "code_origin 'source' compatible with path 'static-recomp'"
+    },
+    {
+      "id": "doctor.arm64-deps",
+      "status": "pass",
+      "message": "All declared dependencies verified or stubbed for arm64"
+    },
+    {
+      "id": "doctor.stale-contract",
+      "status": "warn",
+      "message": "Possible stale workspace contracts: port-plan.json ('sb3utage-linux') does not match --source ('[INDapk.com] Sengoku Basara 3 - Utage (Japan) RVZ.rvz'). Isolate per-game under ports/<game-id>."
+    },
+    {
+      "id": "doctor.source-image",
+      "status": "warn",
+      "message": "Detected Wii / Dolphin compressed disc image '[INDapk.com] Sengoku Basara 3 - Utage (Japan) RVZ.rvz' (3713.5 MB). Extract DOL/REL executables via Dolphin/wit for static analysis or use embedded-emulator."
+    },
+    {
+      "id": "doctor.vfs-case-collisions",
+      "status": "pass",
+      "message": "No case-sensitivity path collisions detected"
+    },
+    {
+      "id": "doctor.page-size-4096",
+      "status": "warn",
+      "message": "Potential hardcoded 4096 page-size assumptions in: aurora/lib/dolphin/gx/GXTexture.cpp, aurora/lib/gfx/pipeline_cache.cpp, aurora/lib/gfx/texture_replacement.cpp, aurora/lib/gx/command_processor.cpp, aurora/lib/gx/frame_interpolation.cpp, aurora/lib/gx/gx.cpp, aurora/lib/vulkan/vk_webgpu.cpp, aurora/tests/os_alloc_test.cpp, runtime/include/abi_bridge.h, runtime/src/audio_backend.cpp, runtime/src/hle/gx/gx_internal.h, runtime/src/hle/os/os_report.cpp, runtime/src/hle/storage/dvd.cpp, runtime/src/host_cpu_baseline.cpp, runtime/src/main.cpp, runtime/tests/disc_read_bench.cpp, runtime/tests/nand_save_tests.cpp, runtime/third_party/cryptopp/cryptlib.cpp, runtime/third_party/cryptopp/donna_32.cpp, runtime/third_party/cryptopp/donna_64.cpp, runtime/third_party/cryptopp/rijndael.cpp, runtime/third_party/libco/aarch64.c, runtime/third_party/libco/amd64.c, runtime/third_party/libco/arm.c, runtime/third_party/libco/ppc.c, runtime/third_party/libco/x86.c, runtime/third_party/pugixml/pugiconfig.hpp, runtime/third_party/pugixml/pugixml.cpp",
+      "repair_hint": "Replace hardcoded 4096 with sysconf(_SC_PAGESIZE) for 16 KB Android devices."
+    },
+    {
+      "id": "doctor.manifest-largeheap",
+      "status": "warn",
+      "message": "android:largeHeap=\"true\" detected in app/src/main/AndroidManifest.xml (masks leaks and causes GC spikes)",
+      "repair_hint": "Remove android:largeHeap=\"true\" from AndroidManifest.xml and enforce fixed native/GPU memory budgets."
+    }
+  ],
+  "artifacts": [],
+  "digest_sha256": "fc1ad2e432b01660215e7b1bc4dab12eb016c67ac60f1b72c84265a9e4dfb999"
+}

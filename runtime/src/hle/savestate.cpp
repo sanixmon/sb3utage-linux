@@ -1494,6 +1494,25 @@ void SaveState_FrameHead(CpuContext* ctx) {
     SaveStateImpl::FrameHeadSlow(ctx);
 }
 
+// Cross-platform save-state entry points (used by PC/Linux F10 overlay and hotkeys).
+bool SaveState_Request(int op, int slot) {
+    return SaveStateImpl::Request(op, slot);
+}
+
+std::string SaveState_TakeResult() {
+    std::string s;
+    {
+        std::lock_guard<std::mutex> lock(SaveStateImpl::g_statusMutex);
+        s.swap(SaveStateImpl::g_status);
+    }
+    return s;
+}
+
+bool SaveState_SlotExists(int slot) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(SaveStateImpl::SlotPath(slot, ".sbs"), ec);
+}
+
 #if defined(__ANDROID__)
 extern "C" {
 // GameActivity.nativeStateRequest(op, slot): op 1 save, 2 load. False when another one is still running.

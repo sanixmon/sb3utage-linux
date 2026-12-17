@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "portify_version": "2.2.0",
+  "generated_at": "2026-12-17T13:43:14.016Z",
+  "game_id": "sb3utage-linux",
+  "game_title": "sb3utage-linux",
+  "source_platform": "wii",
+  "target_platform": "linux-x64",
+  "selected_path": "static-recomp",
+  "web_converter_url": "https://botchan-21.github.io/portify-pack/",
+  "shell": {
+    "package_name": "id.portify.sb3utagelinux",
+    "shell_type": "static-recomp-sdl3",
+    "min_shell_version": "1.0.0",
+    "game_abi_version": 1,
+    "requires_native_recomp_so": true,
+    "native_recomp_note": "Static-recomp ports convert game assets in browser, but native recompiled code (lib<game>_code.so) must be built with the port's PC/NDK recompiler script."
+  },
+  "input": {
+    "label": "Original WII optical disc image (.iso, .bin, .cue, .cso, .chd, .zip, .rar)",
+    "accepted_formats": [
+      "iso",
+      "bin",
+      "cue",
+      "cso",
+      "chd",
+      "pbp",
+      "zip",
+      "rar",
+      "folder"
+    ],
+    "auto_strip_root_folder": true,
+    "case_insensitive_match": true,
+    "must_exist": [],
+    "any_of": [],
+    "optional_files": [],
+    "exclude_globs": [
+      "*.exe",
+      "steam_api*.dll"
+    ]
+  },
+  "steps": [
+    {
+      "op": "reject_drm"
+    },
+    {
+      "op": "validate_files"
+    },
+    {
+      "op": "verify_disc_geometry"
+    },
+    {
+      "op": "normalize_paths",
+      "fix_backslash": true,
+      "lowercase_paths": false,
+      "strip_crlf_ext": [
+        ".tsv",
+        ".csv",
+        ".ini",
+        ".cfg",
+        ".sh"
+      ]
+    },
+    {
+      "op": "emit_manifest",
+      "target_profile": "tier-4gb-mid"
+    },
+    {
+      "op": "pack_zip",
+      "output_name": "sb3utage-linux-portify-pack.zip"
+    }
+  ],
+  "output": {
+    "pack_filename": "sb3utage-linux-portify-pack.zip",
+    "format": "zip",
+    "target_profile": "tier-4gb-mid",
+    "import_hint": "Open sb3utage-linux APK shell on Android -> tap 'Import Game Pack' -> select sb3utage-linux-portify-pack.zip via SAF."
+  }
+}

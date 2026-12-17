@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "portify_version": "2.2.0",
+  "repo_commit": "bb991ae",
+  "repo_dirty": true,
+  "command": "verify",
+  "lane": "headless",
+  "timestamp": "2026-12-17T14:07:18.811Z",
+  "apk_sha256": null,
+  "device_serial": null,
+  "result": "FAILED",
+  "passed": false,
+  "required_checks": [
+    "schema.port-plan",
+    "schema.port-profile",
+    "schema.controls",
+    "verify.clean-shell-assets"
+  ],
+  "checks": [
+    {
+      "id": "schema.port-plan",
+      "status": "pass",
+      "message": "port-plan.json valid (JSON Schema + cross-field target rules)"
+    },
+    {
+      "id": "schema.port-profile",
+      "status": "pass",
+      "message": "port-profile.json valid (JSON Schema + game_id match)"
+    },
+    {
+      "id": "schema.controls",
+      "status": "pass",
+      "message": "controls.json valid (JSON Schema, all targets >= 48dp, all actions declared)"
+    },
+    {
+      "id": "controls.hook-verification",
+      "status": "warn",
+      "message": "2 state(s) not yet runtime-hook verified (gameplay, menu); use manual layout switcher until portify trace --approve passes"
+    },
+    {
+      "id": "schema.matrix",
+      "status": "pass",
+      "message": "verification-matrix.json valid"
+    },
+    {
+      "id": "schema.recipegame",
+      "status": "pass",
+      "message": "recipegame.json valid"
+    },
+    {
+      "id": "verify.clean-shell-assets",
+      "status": "fail",
+      "message": "Commercial/binary game files found in shell dir (/home/sanimon/Workspace/ports/sb3utage-linux): generated/base_translation_sources.bin [large binary payload (297 MB)]",
+      "repair_hint": "Remove commercial ROMs/ISOs/archives from the decoupled-shell directory."
+    },
+    {
+      "id": "verify.16kb-elf",
+      "status": "skip",
+      "message": "Pass --so-dir <dir> or --apk <file.apk> to run pure-Node ELF 16 KB / TEXTREL / statx check"
+    },
+    {
+      "id": "verify.16kb-apk",
+      "status": "skip",
+      "message": "Pass --apk <file.apk> to verify 16 KB APK alignment, signature & aapt2 branding"
+    }
+  ],
+  "artifacts": [],
+  "digest_sha256": "727b49b767de0b94a12d25e064d28585b0ee3ad0807cba84e46707da974ae4e5"
+}

@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "game": {
+    "id": "sb3utage-linux",
+    "title": "Sengoku Basara 3 Utage",
+    "code_origin": "static_recomp",
+    "license": "GPL-3.0"
+  },
+  "baseline": {
+    "repo_commit": "bb991ae",
+    "toolchain": {
+      "ndk": "r28",
+      "sdl": "3"
+    }
+  },
+  "ports": [
+    {
+      "from": "wii",
+      "to": "linux-x64",
+      "path": "static-recomp",
+      "status": "in_progress",
+      "recorded_at": "2026-12-17"
+    }
+  ],
+  "layers": [
+    {
+      "name": "game_logic",
+      "portability": "unknown",
+      "evidence": []
+    },
+    {
+      "name": "renderer",
+      "api": "unknown",
+      "portability": "unknown",
+      "evidence": []
+    },
+    {
+      "name": "window_input",
+      "portability": "platform_specific",
+      "evidence": []
+    },
+    {
+      "name": "audio",
+      "portability": "unknown",
+      "evidence": []
+    },
+    {
+      "name": "vfs_saves",
+      "portability": "adapt",
+      "evidence": []
+    }
+  ],
+  "assumptions": [
+    {
+      "claim": "little_endian",
+      "verified": false
+    }
+  ],
+  "dependencies": [],
+  "patches": [],
+  "assets": {
+    "manifest": "assets.manifest.json",
+    "profiles": []
+  }
+}
