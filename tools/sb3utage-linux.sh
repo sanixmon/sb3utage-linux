@@ -2,7 +2,7 @@
 # SB3Utage Linux x86_64 unified CLI & Launcher entrypoint.
 set -euo pipefail
 
-ROOT="/home/sanimon/Workspace/ports/sb3utage-linux"
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 BD="$ROOT/generated/linux-build"
 EXE="$BD/WiiCompiled"
 DATA_DIR="${SB3UTAGE_DATA_DIR:-$BD/UserData}"
